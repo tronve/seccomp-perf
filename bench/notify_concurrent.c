@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
+// For workers > 1, usecs_per_op is amortized total time / total calls, not per-request latency.
+
 // Preliminary seccomp user-notification benchmark with concurrent workers.
 // One invocation performs one measurement and prints only metric,value lines.
 #define _GNU_SOURCE
