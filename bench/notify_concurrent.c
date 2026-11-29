@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: GPL-2.0
+// Preliminary seccomp user-notification benchmark with concurrent workers.
+// One invocation performs one measurement and prints only metric,value lines.
+#define _GNU_SOURCE
+#include <errno.h>
+#include <err.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifndef SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP
+#define SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP (1UL << 0)
+#endif
+#ifndef SECCOMP_IOCTL_NOTIF_SET_FLAGS
+#define SECCOMP_IOCTL_NOTIF_SET_FLAGS SECCOMP_IOW(4, __u64)
+#endif
+
+static uint64_t parse_u64(const char *s, const char *name)
+{
+	char *end;
+	unsigned long long n;
+
+	errno = 0;
+	n = strtoull(s, &end, 10);
+	if (errno || end == s || *end || !n)
+		errx(EXIT_FAILURE, "invalid %s: %s", name, s);
+	return (uint64_t)n;
+}
+
+static void write_byte(int fd)
+{
+	char c = 'x';
+	ssize_t n;
+
+	do {
+		n = write(fd, &c, 1);
+	} while (n < 0 && errno == EINTR);
+	if (n != 1)
+		err(EXIT_FAILURE, "write");
+}
+
+static void read_byte(int fd)
+{
+	char c;
+	ssize_t n;
+
+	do {
+		n = read(fd, &c, 1);
+	} while (n < 0 && errno == EINTR);
+	if (n != 1)
+		errx(EXIT_FAILURE, "read: expected one byte");
+}
+
+static int make_listener(void)
+{
+	struct sock_filter filter[] = {
+		BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+			 offsetof(struct seccomp_data, nr)),
+		BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_gettid, 0, 1),
+		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_USER_NOTIF),
+		BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+	};
+	struct sock_fprog prog = {
+		.len = sizeof(filter) / sizeof(filter[0]),
+		.filter = filter,
+	};
+	int fd;
+
+	if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))
+		err(EXIT_FAILURE, "PR_SET_NO_NEW_PRIVS");
+	fd = syscall(__NR_seccomp, SECCOMP_SET_MODE_FILTER,
+		     SECCOMP_FILTER_FLAG_NEW_LISTENER, &prog);
+	if (fd < 0)
+		err(EXIT_FAILURE, "install seccomp listener");
+	return fd;
+}
+
+int main(int argc, char **argv)
+{
+	uint64_t loops = 100000, total, i;
+	unsigned workers = 4, w;
+	int sync_mode = 0, listener, start_pipe[2], ready_pipe[2];
+	pid_t *children;
+	struct timespec start, stop;
+	double seconds;
+
+	for (int a = 1; a < argc; a++) {
+		if (!strcmp(argv[a], "-w") && a + 1 < argc) {
+			uint64_t n = parse_u64(argv[++a], "workers");
+			if (n > 64)
+				errx(EXIT_FAILURE, "workers must be 1..64");
+			workers = (unsigned)n;
+		} else if (!strcmp(argv[a], "-l") && a + 1 < argc) {
+			loops = parse_u64(argv[++a], "loops");
+		} else if (!strcmp(argv[a], "--sync-mode")) {
+			sync_mode = 1;
+		} else {
+			errx(EXIT_FAILURE,
+			     "usage: %s [-w workers] [-l loops-per-worker] [--sync-mode]",
+			     argv[0]);
+		}
+	}
+	if (loops > UINT64_MAX / workers)
+		errx(EXIT_FAILURE, "worker count times loops overflows");
+	total = loops * workers;
+	children = calloc(workers, sizeof(*children));
+	if (!children)
+		err(EXIT_FAILURE, "calloc");
+	if (pipe(start_pipe) || pipe(ready_pipe))
+		err(EXIT_FAILURE, "pipe");
+
+	listener = make_listener();
+	if (sync_mode &&
+	    ioctl(listener, SECCOMP_IOCTL_NOTIF_SET_FLAGS,
+		  SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP))
+		err(EXIT_FAILURE, "set synchronous wake flag");
+
+	for (w = 0; w < workers; w++) {
+		children[w] = fork();
+		if (children[w] < 0)
+			err(EXIT_FAILURE, "fork");
+		if (children[w] == 0) {
+			close(listener);
+			close(start_pipe[1]);
+			close(ready_pipe[0]);
+			write_byte(ready_pipe[1]);
+			read_byte(start_pipe[0]);
+			for (i = 0; i < loops; i++) {
+				if (syscall(__NR_gettid) != INT_MAX)
+					_exit(2);
+			}
+			_exit(0);
+		}
+	}
+	close(start_pipe[0]);
+	close(ready_pipe[1]);
+	for (w = 0; w < workers; w++)
+		read_byte(ready_pipe[0]);
+	close(ready_pipe[0]);
+
+	if (clock_gettime(CLOCK_MONOTONIC, &start))
+		err(EXIT_FAILURE, "clock_gettime start");
+	for (w = 0; w < workers; w++)
+		write_byte(start_pipe[1]);
+	close(start_pipe[1]);
+
+	for (i = 0; i < total; i++) {
+		struct seccomp_notif req = {0};
+		struct seccomp_notif_resp resp = {0};
+		int rc;
+
+		do {
+			rc = ioctl(listener, SECCOMP_IOCTL_NOTIF_RECV, &req);
+		} while (rc < 0 && errno == EINTR);
+		if (rc < 0)
+			err(EXIT_FAILURE, "SECCOMP_IOCTL_NOTIF_RECV");
+		if (req.data.nr != __NR_gettid)
+			errx(EXIT_FAILURE, "unexpected syscall: %d", req.data.nr);
+		resp.id = req.id;
+		resp.val = INT_MAX;
+		do {
+			rc = ioctl(listener, SECCOMP_IOCTL_NOTIF_SEND, &resp);
+		} while (rc < 0 && errno == EINTR);
+		if (rc < 0)
+			err(EXIT_FAILURE, "SECCOMP_IOCTL_NOTIF_SEND");
+	}
+	for (w = 0; w < workers; w++) {
+		int status;
+		if (waitpid(children[w], &status, 0) != children[w] ||
+		    !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+			errx(EXIT_FAILURE, "worker %u failed", w);
+	}
+	if (clock_gettime(CLOCK_MONOTONIC, &stop))
+		err(EXIT_FAILURE, "clock_gettime stop");
+	close(listener);
+	free(children);
+
+	seconds = (stop.tv_sec - start.tv_sec) +
+		  (stop.tv_nsec - start.tv_nsec) / 1000000000.0;
+	printf("total_time_sec,%.6f\n", seconds);
+	printf("usecs_per_op,%.6f\n", seconds * 1000000.0 / total);
+	printf("ops_per_sec,%.3f\n", total / seconds);
+	return 0;
+}
