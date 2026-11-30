@@ -91,6 +91,9 @@ awk -v d="$tmp" '
 		}
 	}' "$tmp/trace"
 echo "events_lost,$lost"
+if [ "$lost" -ne 0 ]; then
+	echo "경고: 추적 이벤트 $lost개를 잃어 백분위가 치우칠 수 있다. BUF_KB를 키우거나 LOOPS를 줄일 것" >&2
+fi
 
 # 정렬한 값에서 중앙값(p50)과 p90을 낸다.
 for m in post_ns svc_ns reply_ns rt_ns gap_ns; do
