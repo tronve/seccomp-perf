@@ -15,6 +15,8 @@
 #   rt_ns     게시 → 대상이 깨어남             (왕복 전체)
 #   gap_ns    응답 → 감독이 다음 받기로 돌아옴 (복귀 시간, G)
 #   same_cpu_post_pct / same_cpu_reply_pct  깨운 쪽과 깨어난 쪽의 CPU가 같았던 비율
+#   sync_post_pct / sync_reply_pct  자동 직통 모드 정책이 같은 CPU 깨우기를 고른 비율
+#                                   (감독이 직접 플래그를 켠 B1에서는 0)
 #
 # 추적 자체의 비용이 섞이므로 usecs_per_op는 계측을 끈 측정(bench/notify_perf.sh)보다 크다.
 set -euo pipefail
@@ -77,6 +79,8 @@ awk -v d="$tmp" '
 		n++
 		if (val("cpu_post") == val("cpu_recv")) sp++
 		if (val("cpu_send") == val("cpu_wake")) sr++
+		if (val("sync_post") == 1) yp++
+		if (val("sync_reply") == 1) yr++
 	}
 	/seccomp_notify_recv:/ {
 		g = val("gap_ns")
@@ -88,6 +92,8 @@ awk -v d="$tmp" '
 		if (n) {
 			printf "same_cpu_post_pct,%.1f\n", 100 * sp / n
 			printf "same_cpu_reply_pct,%.1f\n", 100 * sr / n
+			printf "sync_post_pct,%.1f\n", 100 * yp / n
+			printf "sync_reply_pct,%.1f\n", 100 * yr / n
 		}
 	}' "$tmp/trace"
 echo "events_lost,$lost"
