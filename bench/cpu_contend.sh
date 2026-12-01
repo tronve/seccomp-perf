@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Run one notify_concurrent measurement with 0, 1, or 4 CPU hogs.
 # Standard output is reserved for metric,value lines.
+#
+# Example:
+# scripts/run_bench.sh bench/conds/notify.conds cpu-contend-h1 -- \
+#   bench/cpu_contend.sh --hogs 1 --worker-cpu 1 -w 1
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
