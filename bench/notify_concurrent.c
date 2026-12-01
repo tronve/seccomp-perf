@@ -10,6 +10,7 @@
 #include <limits.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
+#include <sched.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -39,6 +40,28 @@ static uint64_t parse_u64(const char *s, const char *name)
 	if (errno || end == s || *end || !n)
 		errx(EXIT_FAILURE, "invalid %s: %s", name, s);
 	return (uint64_t)n;
+}
+
+static int parse_cpu(const char *s)
+{
+	char *end;
+	long cpu;
+
+	errno = 0;
+	cpu = strtol(s, &end, 10);
+	if (errno || end == s || *end || cpu < 0 || cpu >= CPU_SETSIZE)
+		errx(EXIT_FAILURE, "invalid worker CPU: %s", s);
+	return (int)cpu;
+}
+
+static void pin_worker(pid_t pid, int cpu)
+{
+	cpu_set_t set;
+
+	CPU_ZERO(&set);
+	CPU_SET(cpu, &set);
+	if (sched_setaffinity(pid, sizeof(set), &set))
+		err(EXIT_FAILURE, "pin worker to CPU %d", cpu);
 }
 
 static void write_byte(int fd)
@@ -93,7 +116,8 @@ int main(int argc, char **argv)
 {
 	uint64_t loops = 100000, total, i;
 	unsigned workers = 4, w;
-	int sync_mode = 0, listener, start_pipe[2], ready_pipe[2];
+	int sync_mode = 0, worker_cpu = -1;
+	int listener, start_pipe[2], ready_pipe[2];
 	pid_t *children;
 	struct timespec start, stop;
 	double seconds;
@@ -106,12 +130,15 @@ int main(int argc, char **argv)
 			workers = (unsigned)n;
 		} else if (!strcmp(argv[a], "-l") && a + 1 < argc) {
 			loops = parse_u64(argv[++a], "loops");
+		} else if (!strcmp(argv[a], "--worker-cpu") &&
+		           a + 1 < argc) {
+			worker_cpu = parse_cpu(argv[++a]);
 		} else if (!strcmp(argv[a], "--sync-mode")) {
 			sync_mode = 1;
 		} else {
 			errx(EXIT_FAILURE,
-			     "usage: %s [-w workers] [-l loops-per-worker] [--sync-mode]",
-			     argv[0]);
+			     "usage: %s [-w workers] [-l loops-per-worker] "
+			     "[--worker-cpu N] [--sync-mode]", argv[0]);
 		}
 	}
 	if (loops > UINT64_MAX / workers)
@@ -145,6 +172,8 @@ int main(int argc, char **argv)
 			}
 			_exit(0);
 		}
+		if (worker_cpu >= 0)
+			pin_worker(children[w], worker_cpu);
 	}
 	close(start_pipe[0]);
 	close(ready_pipe[1]);
