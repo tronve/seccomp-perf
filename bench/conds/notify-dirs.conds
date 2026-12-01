@@ -1,0 +1,7 @@
+# 알림 경로, 방향별 제거 실험. 형식은 notify.conds와 같다.
+# kernel.seccomp.auto_sync: 0 끔, 1 방향 ①만, 2 방향 ②만, 3 둘 다
+B0 kernel.seccomp.auto_sync=0
+B1 kernel.seccomp.auto_sync=0 --sync-mode
+C1 kernel.seccomp.auto_sync=1
+C2 kernel.seccomp.auto_sync=2
+C  kernel.seccomp.auto_sync=3
