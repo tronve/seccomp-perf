@@ -4,8 +4,8 @@
 
 int main(void)
 {
-    volatile uint64_t value = 0;
+	volatile uint64_t value = 0;
 
-    for (;;)
-        value++;
+	for (;;)
+		value++;
 }

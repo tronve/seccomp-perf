@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0
 // For workers > 1, usecs_per_op is amortized total time / total calls, not per-request latency.
+// --svc-us N makes the listener busy-wait N us between RECV and SEND to model
+// supervisor work. --listener-cpu N pins only the listener (parent) after all
+// workers are forked, so workers keep the inherited CPU mask.
 
 // Preliminary seccomp user-notification benchmark with concurrent workers.
 // One invocation performs one measurement and prints only metric,value lines.
@@ -42,7 +45,19 @@ static uint64_t parse_u64(const char *s, const char *name)
 	return (uint64_t)n;
 }
 
-static int parse_cpu(const char *s)
+static uint64_t parse_svc_us(const char *s)
+{
+	char *end;
+	unsigned long long n;
+
+	errno = 0;
+	n = strtoull(s, &end, 10);
+	if (errno || end == s || *end || s[0] == '-' || n > 1000000)
+		errx(EXIT_FAILURE, "invalid svc-us (0..1000000): %s", s);
+	return (uint64_t)n;
+}
+
+static int parse_cpu(const char *s, const char *name)
 {
 	char *end;
 	long cpu;
@@ -50,18 +65,35 @@ static int parse_cpu(const char *s)
 	errno = 0;
 	cpu = strtol(s, &end, 10);
 	if (errno || end == s || *end || cpu < 0 || cpu >= CPU_SETSIZE)
-		errx(EXIT_FAILURE, "invalid worker CPU: %s", s);
+		errx(EXIT_FAILURE, "invalid %s CPU: %s", name, s);
 	return (int)cpu;
 }
 
-static void pin_worker(pid_t pid, int cpu)
+static void pin_task(pid_t pid, int cpu, const char *name)
 {
 	cpu_set_t set;
 
 	CPU_ZERO(&set);
 	CPU_SET(cpu, &set);
 	if (sched_setaffinity(pid, sizeof(set), &set))
-		err(EXIT_FAILURE, "pin worker to CPU %d", cpu);
+		err(EXIT_FAILURE, "pin %s to CPU %d", name, cpu);
+}
+
+static uint64_t now_ns(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts))
+		err(EXIT_FAILURE, "clock_gettime");
+	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static void busy_wait_us(uint64_t us)
+{
+	uint64_t end = now_ns() + us * 1000;
+
+	while (now_ns() < end)
+		;
 }
 
 static void write_byte(int fd)
@@ -114,9 +146,9 @@ static int make_listener(void)
 
 int main(int argc, char **argv)
 {
-	uint64_t loops = 100000, total, i;
+	uint64_t loops = 100000, svc_us = 0, total, i;
 	unsigned workers = 4, w;
-	int sync_mode = 0, worker_cpu = -1;
+	int sync_mode = 0, worker_cpu = -1, listener_cpu = -1;
 	int listener, start_pipe[2], ready_pipe[2];
 	pid_t *children;
 	struct timespec start, stop;
@@ -132,13 +164,19 @@ int main(int argc, char **argv)
 			loops = parse_u64(argv[++a], "loops");
 		} else if (!strcmp(argv[a], "--worker-cpu") &&
 		           a + 1 < argc) {
-			worker_cpu = parse_cpu(argv[++a]);
+			worker_cpu = parse_cpu(argv[++a], "worker");
+		} else if (!strcmp(argv[a], "--listener-cpu") &&
+		           a + 1 < argc) {
+			listener_cpu = parse_cpu(argv[++a], "listener");
+		} else if (!strcmp(argv[a], "--svc-us") && a + 1 < argc) {
+			svc_us = parse_svc_us(argv[++a]);
 		} else if (!strcmp(argv[a], "--sync-mode")) {
 			sync_mode = 1;
 		} else {
 			errx(EXIT_FAILURE,
 			     "usage: %s [-w workers] [-l loops-per-worker] "
-			     "[--worker-cpu N] [--sync-mode]", argv[0]);
+			     "[--worker-cpu N] [--listener-cpu N] [--svc-us N] "
+			     "[--sync-mode]", argv[0]);
 		}
 	}
 	if (loops > UINT64_MAX / workers)
@@ -173,8 +211,10 @@ int main(int argc, char **argv)
 			_exit(0);
 		}
 		if (worker_cpu >= 0)
-			pin_worker(children[w], worker_cpu);
+			pin_task(children[w], worker_cpu, "worker");
 	}
+	if (listener_cpu >= 0)
+		pin_task(0, listener_cpu, "listener");
 	close(start_pipe[0]);
 	close(ready_pipe[1]);
 	for (w = 0; w < workers; w++)
@@ -199,6 +239,8 @@ int main(int argc, char **argv)
 			err(EXIT_FAILURE, "SECCOMP_IOCTL_NOTIF_RECV");
 		if (req.data.nr != __NR_gettid)
 			errx(EXIT_FAILURE, "unexpected syscall: %d", req.data.nr);
+		if (svc_us)
+			busy_wait_us(svc_us);
 		resp.id = req.id;
 		resp.val = INT_MAX;
 		do {
