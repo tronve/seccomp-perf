@@ -1,0 +1,84 @@
+From 3ddad64222fea5de2cfe3c70e4843391d2046950 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?=EC=9D=B4=EC=A4=80=EC=9B=90?= <jwlee@seccomp-618>
+Date: Wed, 2 Dec 2026 16:46:21 +0900
+Subject: [PATCH 4/4] seccomp: relax the auto-sync post side and leave it on
+ longer
+
+Two changes to the auto-sync policy, both from measurements on a 4 vCPU
+arm64 VM with the perf seccomp-notify benchmark and a CPU contention
+benchmark.
+
+The post side required the waking CPU to be otherwise idle (E3) and the
+listener to reply quickly (E4). With a busy CPU alone, a current-CPU
+wakeup was still more than 15 times faster than a normal one, and with
+a listener taking 100us to reply alone it still won as well. Only the
+two together made it lose, by 69%. Require one of the two instead of
+both, which keeps the policy away from that case and lets the third
+layer (PROBE, then BACKOFF if not faster) catch what is left.
+
+An ineligible wakeup is always a normal one, whatever the state, so
+staying in PROBE or ON through a few of them costs nothing, while going
+back to OFF costs n_on + probe wakeups before current-CPU wakeups can
+resume. With both directions enabled, m_off = 2 kept dropping the post
+side back to OFF: the benchmark took 15.8us per operation against 6.1us
+with m_off = 8 and 6.9us with m_off = 1000, and 1.13us with
+SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP. With m_off = 8 the median round
+trip is 0.96us, the same as with the flag. Make 8 the default.
+---
+ kernel/seccomp.c | 20 +++++++++++++-------
+ 1 file changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+index eb8034067..e0f564ea8 100644
+--- a/kernel/seccomp.c
++++ b/kernel/seccomp.c
+@@ -569,7 +569,7 @@ static int seccomp_auto_sync __read_mostly;
+ static int seccomp_auto_sync_n_on __read_mostly = 8;
+ static int seccomp_auto_sync_probe __read_mostly = 16;
+ static int seccomp_auto_sync_kappa __read_mostly = 1;
+-static int seccomp_auto_sync_m_off __read_mostly = 2;
++static int seccomp_auto_sync_m_off __read_mostly = 8;
+ static int seccomp_auto_sync_explore __read_mostly = 64;
+ static int seccomp_auto_sync_backoff __read_mostly = 64;
+ static int seccomp_auto_sync_backoff_max __read_mostly = 4096;
+@@ -690,7 +690,7 @@ static bool sap_decide(struct sap_dir *d, bool eligible)
+ 	       (d->state == SAP_PROBE || d->state == SAP_ON);
+ }
+ 
+-/* E2 and E3, shared by both directions. */
++/* E2 and E3, both required on the reply side. */
+ static bool sap_eligible_common(const struct notification *nf)
+ {
+ 	return nf->inflight == 1 &&	/* E2: only this notification */
+@@ -698,17 +698,23 @@ static bool sap_eligible_common(const struct notification *nf)
+ }
+ 
+ /*
+- * Direction SAP_DIR_POST: E1 and E4 on top of the shared conditions. E1 asks
+- * for exactly one listener sleeping in RECV: they all wake up, and a
+- * current-CPU wakeup would pull every one of them onto this CPU.
++ * Direction SAP_DIR_POST. E1 asks for exactly one listener sleeping in RECV:
++ * they all wake up, and a current-CPU wakeup would pull every one of them
++ * onto this CPU.
++ *
++ * A busy waking CPU (E3 failing) alone does not make a current-CPU wakeup a
++ * loss, nor does a listener that takes long to reply (E4 failing) alone; it
++ * only loses when both come together, so that is when the post side falls
++ * back to normal wakeups.
+  */
+ static bool sap_eligible_post(const struct notification *nf)
+ {
+ 	u64 t_svc = READ_ONCE(seccomp_auto_sync_t_svc_ns);
++	bool quick = !nf->svc.n || nf->svc.mu < t_svc;	/* E4 */
+ 
+ 	return atomic_read(&nf->recv_sleepers) == 1 &&	/* E1 */
+-	       sap_eligible_common(nf) &&
+-	       (!nf->svc.n || nf->svc.mu < t_svc);	/* E4 */
++	       nf->inflight == 1 &&			/* E2 */
++	       (single_task_running() || quick);	/* E3 or E4 */
+ }
+ 
+ /*
+-- 
+2.43.0
+
