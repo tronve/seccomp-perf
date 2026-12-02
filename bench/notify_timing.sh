@@ -17,6 +17,12 @@
 #   same_cpu_post_pct / same_cpu_reply_pct  깨운 쪽과 깨어난 쪽의 CPU가 같았던 비율
 #   sync_post_pct / sync_reply_pct  자동 직통 모드 정책이 같은 CPU 깨우기를 고른 비율
 #                                   (감독이 직접 플래그를 켠 B1에서는 0)
+#   elig_post_pct / elig_reply_pct  정책이 결정할 때 그 깨우기가 적격이었던 비율
+#   state_post_<상태>_pct / state_reply_<상태>_pct
+#       정책이 결정한 상태별 비율. 상태는 off, probe, on, backoff와
+#       none(정책이 결정하지 않음: 그 방향이 꺼졌거나 감독이 플래그를 켬). 다섯 개의 합은 100
+#   직통을 고르지 않은 이유: 적격이 아니면 조건 탈락, 적격인데 off·backoff면 상태 기계,
+#   적격이고 probe·on인데 sync가 아니면 탐색용 일반 깨우기(auto_sync_explore번에 한 번)
 #
 # 추적 자체의 비용이 섞이므로 usecs_per_op는 계측을 끈 측정(bench/notify_perf.sh)보다 크다.
 set -euo pipefail
@@ -81,6 +87,10 @@ awk -v d="$tmp" '
 		if (val("cpu_send") == val("cpu_wake")) sr++
 		if (val("sync_post") == 1) yp++
 		if (val("sync_reply") == 1) yr++
+		if (val("elig_post") == 1) ep++
+		if (val("elig_reply") == 1) er++
+		stp[val("state_post")]++
+		str[val("state_reply")]++
 	}
 	/seccomp_notify_recv:/ {
 		g = val("gap_ns")
@@ -94,6 +104,13 @@ awk -v d="$tmp" '
 			printf "same_cpu_reply_pct,%.1f\n", 100 * sr / n
 			printf "sync_post_pct,%.1f\n", 100 * yp / n
 			printf "sync_reply_pct,%.1f\n", 100 * yr / n
+			printf "elig_post_pct,%.1f\n", 100 * ep / n
+			printf "elig_reply_pct,%.1f\n", 100 * er / n
+			split("none off probe on backoff", st, " ")
+			for (i = 1; i <= 5; i++)
+				printf "state_post_%s_pct,%.1f\n", st[i], 100 * stp[st[i]] / n
+			for (i = 1; i <= 5; i++)
+				printf "state_reply_%s_pct,%.1f\n", st[i], 100 * str[st[i]] / n
 		}
 	}' "$tmp/trace"
 echo "events_lost,$lost"
