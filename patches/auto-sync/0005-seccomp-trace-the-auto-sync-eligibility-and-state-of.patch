@@ -1,0 +1,185 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: limdaecheol <eocjf852963@gmail.com>
+Date: Wed, 2 Dec 2026 08:37:10 +0000
+Subject: [PATCH] seccomp: trace the auto-sync eligibility and state of each
+ wakeup
+
+seccomp_notify_roundtrip only told whether the auto-sync policy chose a
+current-CPU wakeup. When it did not, there was no telling whether the
+wakeup was ineligible or the state machine was off or backing off.
+
+Record, right after each sap_decide(), whether the wakeup was eligible
+and the state the decision was made in, and report them per direction
+as elig_* and state_* (none when the policy was not asked). The eligible
+bit is kept apart from @elig, which seccomp_notify_recv() clears once the
+post-side sample is taken.
+
+The tracepoint already has ten arguments and BPF probes take at most
+twelve, so each direction is passed as one u8 of SECCOMP_SAP_TRACE_* bits
+and unpacked into fields in TP_fast_assign().
+---
+ include/trace/events/seccomp.h | 54 +++++++++++++++++++++++++++++-----
+ kernel/seccomp.c               | 23 +++++++++++++--
+ 2 files changed, 67 insertions(+), 10 deletions(-)
+
+diff --git a/include/trace/events/seccomp.h b/include/trace/events/seccomp.h
+index 3d9daec0f..63659b58e 100644
+--- a/include/trace/events/seccomp.h
++++ b/include/trace/events/seccomp.h
+@@ -7,6 +7,29 @@
+ 
+ #include <linux/tracepoint.h>
+ 
++#ifndef _TRACE_SECCOMP_DEF
++#define _TRACE_SECCOMP_DEF
++/*
++ * What the auto-sync policy saw when it decided one wakeup, packed in a u8
++ * so that seccomp_notify_roundtrip stays within the tracepoint argument
++ * limit. The state is the one the decision was made in, plus one, or 0 if
++ * the policy was not asked (it is off for that direction, or the listener
++ * asked for current-CPU wakeups itself).
++ */
++#define SECCOMP_SAP_TRACE_SYNC		0x01	/* chose a current-CPU wakeup */
++#define SECCOMP_SAP_TRACE_ELIG		0x02	/* the wakeup was eligible */
++#define SECCOMP_SAP_TRACE_STATE_SHIFT	2
++#define SECCOMP_SAP_TRACE_STATE(x)	((x) >> SECCOMP_SAP_TRACE_STATE_SHIFT)
++#endif
++
++#define show_sap_state(x)					\
++	__print_symbolic(x,					\
++			 { 0, "none" },				\
++			 { 1, "off" },				\
++			 { 2, "probe" },			\
++			 { 3, "on" },				\
++			 { 4, "backoff" })
++
+ /*
+  * The listener picked up a user notification. @gap_ns is the time from its
+  * previous reply until it came back to receive this one (0 if unknown).
+@@ -39,18 +62,22 @@ TRACE_EVENT(seccomp_notify_recv,
+  * @post_ns:  posting the notification -> listener woke up to receive it
+  * @svc_ns:   listener received it -> listener replied
+  * @reply_ns: listener replied -> notifying task woke up
+- * @sync_post, @sync_reply: the auto-sync policy chose a current-CPU wakeup
+- *            for that direction (0 when the listener asked for it itself)
++ * @sap_post, @sap_reply: the auto-sync policy decision for that direction,
++ *            SECCOMP_SAP_TRACE_* bits. They are shown as
++ *   sync_*:  it chose a current-CPU wakeup (0 when the listener asked for it
++ *            itself)
++ *   elig_*:  the wakeup was eligible when it decided
++ *   state_*: the state it decided in (none if it was not asked)
+  */
+ TRACE_EVENT(seccomp_notify_roundtrip,
+ 
+ 	TP_PROTO(u64 id, u64 post_ns, u64 svc_ns, u64 reply_ns,
+ 		 int cpu_post, int cpu_recv, int cpu_send, int cpu_wake,
+-		 bool sync_post, bool sync_reply),
++		 u8 sap_post, u8 sap_reply),
+ 
+ 	TP_ARGS(id, post_ns, svc_ns, reply_ns,
+ 		cpu_post, cpu_recv, cpu_send, cpu_wake,
+-		sync_post, sync_reply),
++		sap_post, sap_reply),
+ 
+ 	TP_STRUCT__entry(
+ 		__field(u64, id)
+@@ -63,6 +90,10 @@ TRACE_EVENT(seccomp_notify_roundtrip,
+ 		__field(int, cpu_wake)
+ 		__field(bool, sync_post)
+ 		__field(bool, sync_reply)
++		__field(bool, elig_post)
++		__field(bool, elig_reply)
++		__field(u8, state_post)
++		__field(u8, state_reply)
+ 	),
+ 
+ 	TP_fast_assign(
+@@ -74,15 +105,22 @@ TRACE_EVENT(seccomp_notify_roundtrip,
+ 		__entry->cpu_recv = cpu_recv;
+ 		__entry->cpu_send = cpu_send;
+ 		__entry->cpu_wake = cpu_wake;
+-		__entry->sync_post = sync_post;
+-		__entry->sync_reply = sync_reply;
++		__entry->sync_post = sap_post & SECCOMP_SAP_TRACE_SYNC;
++		__entry->sync_reply = sap_reply & SECCOMP_SAP_TRACE_SYNC;
++		__entry->elig_post = sap_post & SECCOMP_SAP_TRACE_ELIG;
++		__entry->elig_reply = sap_reply & SECCOMP_SAP_TRACE_ELIG;
++		__entry->state_post = SECCOMP_SAP_TRACE_STATE(sap_post);
++		__entry->state_reply = SECCOMP_SAP_TRACE_STATE(sap_reply);
+ 	),
+ 
+-	TP_printk("id=%llu post_ns=%llu svc_ns=%llu reply_ns=%llu cpu_post=%d cpu_recv=%d cpu_send=%d cpu_wake=%d sync_post=%d sync_reply=%d",
++	TP_printk("id=%llu post_ns=%llu svc_ns=%llu reply_ns=%llu cpu_post=%d cpu_recv=%d cpu_send=%d cpu_wake=%d sync_post=%d sync_reply=%d elig_post=%d elig_reply=%d state_post=%s state_reply=%s",
+ 		  __entry->id, __entry->post_ns, __entry->svc_ns,
+ 		  __entry->reply_ns, __entry->cpu_post, __entry->cpu_recv,
+ 		  __entry->cpu_send, __entry->cpu_wake,
+-		  __entry->sync_post, __entry->sync_reply)
++		  __entry->sync_post, __entry->sync_reply,
++		  __entry->elig_post, __entry->elig_reply,
++		  show_sap_state(__entry->state_post),
++		  show_sap_state(__entry->state_reply))
+ );
+ 
+ #endif /* _TRACE_SECCOMP_H */
+diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+index e0f564ea8..c6948bf58 100644
+--- a/kernel/seccomp.c
++++ b/kernel/seccomp.c
+@@ -169,6 +169,11 @@ struct seccomp_knotif {
+ 	 */
+ 	u8 elig[SAP_NR_DIRS];
+ 	u8 sync[SAP_NR_DIRS];
++	/*
++	 * What the policy saw when it decided, for tracing only
++	 * (SECCOMP_SAP_TRACE_*). Unlike @elig, it is never cleared.
++	 */
++	u8 sap_trace[SAP_NR_DIRS];
+ };
+ 
+ /**
+@@ -690,6 +695,14 @@ static bool sap_decide(struct sap_dir *d, bool eligible)
+ 	       (d->state == SAP_PROBE || d->state == SAP_ON);
+ }
+ 
++/* Right after sap_decide(): what to report in seccomp_notify_roundtrip. */
++static u8 sap_trace_bits(const struct sap_dir *d, bool eligible, bool sync)
++{
++	return (sync ? SECCOMP_SAP_TRACE_SYNC : 0) |
++	       (eligible ? SECCOMP_SAP_TRACE_ELIG : 0) |
++	       (d->state + 1) << SECCOMP_SAP_TRACE_STATE_SHIFT;
++}
++
+ /* E2 and E3, both required on the reply side. */
+ static bool sap_eligible_common(const struct notification *nf)
+ {
+@@ -1468,6 +1481,9 @@ static int seccomp_do_user_notification(int this_syscall,
+ 		sync = sap_decide(&match->notif->dir[SAP_DIR_POST],
+ 				  n.elig[SAP_DIR_POST]);
+ 		n.sync[SAP_DIR_POST] = sync;
++		n.sap_trace[SAP_DIR_POST] =
++			sap_trace_bits(&match->notif->dir[SAP_DIR_POST],
++				       n.elig[SAP_DIR_POST], sync);
+ 	}
+ 	if (sync)
+ 		wake_up_poll_on_current_cpu(&match->wqh, EPOLLIN | EPOLLRDNORM);
+@@ -1523,8 +1539,8 @@ static int seccomp_do_user_notification(int this_syscall,
+ 					       t_wake - n.t_send,
+ 					       n.cpu_post, n.cpu_recv,
+ 					       n.cpu_send, cpu_wake,
+-					       n.sync[SAP_DIR_POST],
+-					       n.sync[SAP_DIR_REPLY]);
++					       n.sap_trace[SAP_DIR_POST],
++					       n.sap_trace[SAP_DIR_REPLY]);
+ 
+ 	/*
+ 	 * auto-sync: how long waking us up took (SAP_DIR_REPLY). The listener
+@@ -2026,6 +2042,9 @@ static long seccomp_notify_send(struct seccomp_filter *filter,
+ 		sync = sap_decide(&filter->notif->dir[SAP_DIR_REPLY],
+ 				  knotif->elig[SAP_DIR_REPLY]);
+ 		knotif->sync[SAP_DIR_REPLY] = sync;
++		knotif->sap_trace[SAP_DIR_REPLY] =
++			sap_trace_bits(&filter->notif->dir[SAP_DIR_REPLY],
++				       knotif->elig[SAP_DIR_REPLY], sync);
+ 	}
+ 	if (sync)
+ 		complete_on_current_cpu(&knotif->ready);
