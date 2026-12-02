@@ -1,0 +1,184 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: limdaecheol <eocjf852963@gmail.com>
+Date: Tue, 1 Dec 2026 11:43:02 +0000
+Subject: [PATCH] seccomp: add the reply side of the auto-sync policy
+
+The auto-sync policy so far only decides how the notifying task wakes
+the listener. The wakeup in the other direction, the listener waking
+the notifying task when it replies, is still a normal one unless the
+listener set SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP. With only the post side
+on the current CPU the two tasks keep chasing each other: the listener
+is pulled to the notifying task's CPU, and the reply then pushes the
+notifying task off to an idle one.
+
+Let the policy decide the reply side as well (kernel.seccomp.auto_sync
+bit 1). It uses its own state machine and the reply to wake-up time
+already recorded for the trace events as its latency.
+
+Besides the conditions shared with the post side (one notification in
+flight, nothing else runnable on the waking CPU), the reply side needs
+one of its own, E5. The notifying task sleeps right after waking the
+listener, but the listener keeps running after it replied, so a task
+woken on its CPU has to wait until the listener is back in
+SECCOMP_IOCTL_NOTIF_RECV and sleeps. A current-CPU wakeup is therefore
+only tried while the listener comes back quickly: the moving average of
+the time from a reply to the next receive has to stay below
+kernel.seccomp.auto_sync_t_gap_ns.
+
+A reply sent with SECCOMP_ADDFD_FLAG_SEND keeps its normal wakeup. The
+listener may be gone by the time the notifying task wakes up, in which
+case the sample is dropped along with the policy state.
+
+Also report in the seccomp_notify_roundtrip trace event which of the
+two wakeups the policy made a current-CPU one.
+---
+ include/trace/events/seccomp.h | 17 +++++++++---
+ kernel/seccomp.c               | 48 +++++++++++++++++++++++++++++-----
+ 2 files changed, 55 insertions(+), 10 deletions(-)
+
+diff --git a/include/trace/events/seccomp.h b/include/trace/events/seccomp.h
+index 407568ccc..3d9daec0f 100644
+--- a/include/trace/events/seccomp.h
++++ b/include/trace/events/seccomp.h
+@@ -39,14 +39,18 @@ TRACE_EVENT(seccomp_notify_recv,
+  * @post_ns:  posting the notification -> listener woke up to receive it
+  * @svc_ns:   listener received it -> listener replied
+  * @reply_ns: listener replied -> notifying task woke up
++ * @sync_post, @sync_reply: the auto-sync policy chose a current-CPU wakeup
++ *            for that direction (0 when the listener asked for it itself)
+  */
+ TRACE_EVENT(seccomp_notify_roundtrip,
+ 
+ 	TP_PROTO(u64 id, u64 post_ns, u64 svc_ns, u64 reply_ns,
+-		 int cpu_post, int cpu_recv, int cpu_send, int cpu_wake),
++		 int cpu_post, int cpu_recv, int cpu_send, int cpu_wake,
++		 bool sync_post, bool sync_reply),
+ 
+ 	TP_ARGS(id, post_ns, svc_ns, reply_ns,
+-		cpu_post, cpu_recv, cpu_send, cpu_wake),
++		cpu_post, cpu_recv, cpu_send, cpu_wake,
++		sync_post, sync_reply),
+ 
+ 	TP_STRUCT__entry(
+ 		__field(u64, id)
+@@ -57,6 +61,8 @@ TRACE_EVENT(seccomp_notify_roundtrip,
+ 		__field(int, cpu_recv)
+ 		__field(int, cpu_send)
+ 		__field(int, cpu_wake)
++		__field(bool, sync_post)
++		__field(bool, sync_reply)
+ 	),
+ 
+ 	TP_fast_assign(
+@@ -68,12 +74,15 @@ TRACE_EVENT(seccomp_notify_roundtrip,
+ 		__entry->cpu_recv = cpu_recv;
+ 		__entry->cpu_send = cpu_send;
+ 		__entry->cpu_wake = cpu_wake;
++		__entry->sync_post = sync_post;
++		__entry->sync_reply = sync_reply;
+ 	),
+ 
+-	TP_printk("id=%llu post_ns=%llu svc_ns=%llu reply_ns=%llu cpu_post=%d cpu_recv=%d cpu_send=%d cpu_wake=%d",
++	TP_printk("id=%llu post_ns=%llu svc_ns=%llu reply_ns=%llu cpu_post=%d cpu_recv=%d cpu_send=%d cpu_wake=%d sync_post=%d sync_reply=%d",
+ 		  __entry->id, __entry->post_ns, __entry->svc_ns,
+ 		  __entry->reply_ns, __entry->cpu_post, __entry->cpu_recv,
+-		  __entry->cpu_send, __entry->cpu_wake)
++		  __entry->cpu_send, __entry->cpu_wake,
++		  __entry->sync_post, __entry->sync_reply)
+ );
+ 
+ #endif /* _TRACE_SECCOMP_H */
+diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+index 977661990..eb8034067 100644
+--- a/kernel/seccomp.c
++++ b/kernel/seccomp.c
+@@ -711,6 +711,21 @@ static bool sap_eligible_post(const struct notification *nf)
+ 	       (!nf->svc.n || nf->svc.mu < t_svc);	/* E4 */
+ }
+ 
++/*
++ * Direction SAP_DIR_REPLY: E5 on top of the shared conditions. Unlike the
++ * notifying task, which goes to sleep right after its wakeup, the listener
++ * keeps running after it replied. The woken task only gets the CPU once the
++ * listener is back in RECV and sleeps, so a current-CPU wakeup pays off only
++ * for a listener that comes back quickly.
++ */
++static bool sap_eligible_reply(const struct notification *nf)
++{
++	u64 t_gap = READ_ONCE(seccomp_auto_sync_t_gap_ns);
++
++	return sap_eligible_common(nf) &&
++	       (!nf->gap.n || nf->gap.mu < t_gap);	/* E5 */
++}
++
+ /* Returns 1 if the parent is an ancestor of the child. */
+ static int is_ancestor(struct seccomp_filter *parent,
+ 		       struct seccomp_filter *child)
+@@ -1501,7 +1516,17 @@ static int seccomp_do_user_notification(int this_syscall,
+ 					       n.t_send - n.t_recv,
+ 					       t_wake - n.t_send,
+ 					       n.cpu_post, n.cpu_recv,
+-					       n.cpu_send, cpu_wake);
++					       n.cpu_send, cpu_wake,
++					       n.sync[SAP_DIR_POST],
++					       n.sync[SAP_DIR_REPLY]);
++
++	/*
++	 * auto-sync: how long waking us up took (SAP_DIR_REPLY). The listener
++	 * may have gone away since it replied, taking the policy state along.
++	 */
++	if (n.elig[SAP_DIR_REPLY] && match->notif && t_wake > n.t_send)
++		sap_observe(&match->notif->dir[SAP_DIR_REPLY],
++			    n.sync[SAP_DIR_REPLY], t_wake - n.t_send);
+ 
+ interrupted:
+ 	/* If there were any pending addfd calls, clear them out */
+@@ -1889,6 +1914,7 @@ static long seccomp_notify_recv(struct seccomp_filter *filter,
+ 
+ 	if (timing) {
+ 		u64 last_send = filter->notif->last_send;
++		u64 gap = 0;
+ 
+ 		knotif->t_recv = t_recv;
+ 		knotif->cpu_recv = cpu_recv;
+@@ -1901,10 +1927,12 @@ static long seccomp_notify_recv(struct seccomp_filter *filter,
+ 			knotif->elig[SAP_DIR_POST] = 0;
+ 		}
+ 		/* How long the listener took to come back for the next one. */
+-		trace_seccomp_notify_recv(knotif->id,
+-					  last_send && t_enter > last_send ?
+-					  t_enter - last_send : 0,
+-					  cpu_recv);
++		if (last_send && t_enter > last_send) {
++			gap = t_enter - last_send;
++			/* auto-sync E5 */
++			sap_stat_add(&filter->notif->gap, gap);
++		}
++		trace_seccomp_notify_recv(knotif->id, gap, cpu_recv);
+ 	}
+ 
+ 	knotif->state = SECCOMP_NOTIFY_SENT;
+@@ -1943,6 +1971,7 @@ static long seccomp_notify_send(struct seccomp_filter *filter,
+ {
+ 	struct seccomp_notif_resp resp = {};
+ 	struct seccomp_knotif *knotif;
++	bool sync;
+ 	long ret;
+ 
+ 	if (copy_from_user(&resp, buf, sizeof(resp)))
+@@ -1985,7 +2014,14 @@ static long seccomp_notify_send(struct seccomp_filter *filter,
+ 			sap_stat_add(&filter->notif->svc,
+ 				     knotif->t_send - knotif->t_recv);
+ 	}
+-	if (filter->notif->flags & SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP)
++	sync = filter->notif->flags & SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP;
++	if (!sync && sap_enabled(SAP_DIR_REPLY)) {
++		knotif->elig[SAP_DIR_REPLY] = sap_eligible_reply(filter->notif);
++		sync = sap_decide(&filter->notif->dir[SAP_DIR_REPLY],
++				  knotif->elig[SAP_DIR_REPLY]);
++		knotif->sync[SAP_DIR_REPLY] = sync;
++	}
++	if (sync)
+ 		complete_on_current_cpu(&knotif->ready);
+ 	else
+ 		complete(&knotif->ready);

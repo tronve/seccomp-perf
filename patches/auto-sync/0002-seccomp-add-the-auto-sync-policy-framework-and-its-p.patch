@@ -1,0 +1,516 @@
+From 521745a7f641e1cb42150cf4093bd2541d1dc3b5 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?=EC=9D=B4=EC=A4=80=EC=9B=90?= <jwlee@seccomp-618>
+Date: Mon, 30 Nov 2026 23:55:28 +0900
+Subject: [PATCH 2/2] seccomp: add the auto-sync policy framework and its
+ post-side wakeup
+
+Since Linux 6.6 ("seccomp: add the synchronous mode for
+seccomp_unotify"), a listener can ask for the notifying task and itself
+to be woken up on the current CPU, which avoids cross-CPU wakeups when
+the two take turns. It has to opt in with
+SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP, and the choice is fixed even when
+the two start working concurrently and a current-CPU wakeup only makes
+the woken task queue up behind the waker.
+
+Add the common part of a policy that makes this choice in the kernel,
+separately for each of the two wakeups of a round trip:
+
+ - Eligibility: a wakeup is a candidate only while the two take turns.
+   Shared by both directions: only one notification is in flight (E2)
+   and nothing else is runnable on the waking CPU (E3).
+ - A state machine per direction: OFF, then PROBE after n_on eligible
+   wakeups in a row, ON if current-CPU wakeups turned out faster and
+   BACKOFF (doubling up to backoff_max) if not. m_off ineligible wakeups
+   in a row go back to OFF. Every explore-th wakeup is a normal one to
+   keep the comparison up to date.
+ - "Faster" compares moving averages and deviations of the measured
+   wakeup latency, the way TCP tracks SRTT and RTTVAR:
+   mu(current CPU) + kappa * sigma(current CPU) < mu(normal).
+
+The post side (the notifying task waking the listener) uses it from
+here, adding E1 (exactly one listener sleeps in SECCOMP_IOCTL_NOTIF_RECV,
+counted directly because wq_has_sleeper() also sees poll/epoll waiters,
+and only one because they all wake up) and E4
+(the listener replies quickly). Its latency is the post to receive time
+already recorded for the trace events, so the timestamps are now also
+taken while the policy is on.
+
+It is off by default and enabled with kernel.seccomp.auto_sync (bit 0
+for the post side, bit 1 for the reply side, which is added on top of
+this). Listeners that set SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP keep
+getting current-CPU wakeups. The tunables are under
+kernel.seccomp.auto_sync_*.
+---
+ kernel/seccomp.c | 352 ++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 347 insertions(+), 5 deletions(-)
+
+diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+index 3d86bb099..977661990 100644
+--- a/kernel/seccomp.c
++++ b/kernel/seccomp.c
+@@ -43,6 +43,7 @@
+ #include <linux/uaccess.h>
+ #include <linux/anon_inodes.h>
+ #include <linux/lockdep.h>
++#include <linux/sched/stat.h>
+ 
+ #define CREATE_TRACE_POINTS
+ #include <trace/events/seccomp.h>
+@@ -61,6 +62,59 @@ enum notify_state {
+ 	SECCOMP_NOTIFY_REPLIED,
+ };
+ 
++/*
++ * The two wakeups of a user notification round trip. For each of them the
++ * auto-sync policy decides whether to wake the other side on the current CPU.
++ */
++enum sap_dir_id {
++	SAP_DIR_POST,		/* the notifying task wakes the listener */
++	SAP_DIR_REPLY,		/* the listener wakes the notifying task */
++	SAP_NR_DIRS,
++};
++
++enum sap_state {
++	SAP_OFF,		/* normal wakeups, waiting for an eligible run */
++	SAP_PROBE,		/* trying current-CPU wakeups, collecting samples */
++	SAP_ON,			/* current-CPU wakeups pay off */
++	SAP_BACKOFF,		/* they did not pay off, resting before retrying */
++};
++
++/**
++ * struct sap_stat - moving average of a latency in ns
++ * @mu: Moving average (weight 1/8).
++ * @sigma: Moving mean deviation from @mu (weight 1/4).
++ * @n: Number of samples taken, saturating.
++ */
++struct sap_stat {
++	u64 mu;
++	u64 sigma;
++	u32 n;
++};
++
++/**
++ * struct sap_dir - auto-sync policy state of one wakeup direction
++ * @state: One of enum sap_state.
++ * @recheck: In SAP_ON, a new normal-wakeup sample came in.
++ * @streak: In SAP_OFF, eligible wakeups in a row.
++ * @bad: In SAP_PROBE and SAP_ON, ineligible wakeups in a row.
++ * @tick: Wakeup counter, to do a normal wakeup every explore-th time.
++ * @backoff: Length of the next SAP_BACKOFF in wakeups, 0 for the initial one.
++ * @backoff_left: Wakeups left in the current SAP_BACKOFF.
++ * @st: Wakeup latency, [0] for normal and [1] for current-CPU wakeups.
++ *
++ * Zero-initialized means SAP_OFF with no history. Protected by notify_lock.
++ */
++struct sap_dir {
++	u8 state;
++	u8 recheck;
++	u16 streak;
++	u16 bad;
++	u32 tick;
++	u32 backoff;
++	u32 backoff_left;
++	struct sap_stat st[2];
++};
++
+ struct seccomp_knotif {
+ 	/* The struct pid of the task whose filter triggered the notification */
+ 	struct task_struct *task;
+@@ -108,6 +162,13 @@ struct seccomp_knotif {
+ 	 */
+ 	u64 t_post, t_recv, t_send;
+ 	int cpu_post, cpu_recv, cpu_send;
++
++	/*
++	 * auto-sync, per direction: whether the wakeup was eligible for the
++	 * policy and whether it was done on the current CPU.
++	 */
++	u8 elig[SAP_NR_DIRS];
++	u8 sync[SAP_NR_DIRS];
+ };
+ 
+ /**
+@@ -157,6 +218,14 @@ struct seccomp_kaddfd {
+  * @notifications: A list of struct seccomp_knotif elements.
+  * @last_send: When the most recent reply was sent (ktime_get_ns()), 0 if
+  *             none was recorded. Protected by filter->notify_lock.
++ * @inflight: Notifications on @notifications, i.e. posted and not yet done.
++ *            Protected by filter->notify_lock.
++ * @recv_sleepers: Listeners sleeping in SECCOMP_IOCTL_NOTIF_RECV. Unlike
++ *                 wq_has_sleeper(), this does not count poll/epoll waiters.
++ *                 They wait non-exclusively, so a wakeup wakes them all.
++ * @svc: Time from receiving a notification to replying to it (auto-sync E4).
++ * @gap: Time from a reply to coming back to receive (auto-sync E5).
++ * @dir: auto-sync policy state per wakeup direction.
+  */
+ 
+ struct notification {
+@@ -165,6 +234,10 @@ struct notification {
+ 	u64 next_id;
+ 	struct list_head notifications;
+ 	u64 last_send;
++	u32 inflight;
++	atomic_t recv_sleepers;
++	struct sap_stat svc, gap;
++	struct sap_dir dir[SAP_NR_DIRS];
+ };
+ 
+ #ifdef SECCOMP_ARCH_NATIVE
+@@ -483,7 +556,161 @@ static inline void seccomp_assign_mode(struct task_struct *task,
+  */
+ static int seccomp_notif_timing __read_mostly;
+ 
++/*
++ * Automatic synchronous wakeups for user notifications (auto-sync). Bit 0
++ * lets the kernel decide how to wake the listener when a notification is
++ * posted (SAP_DIR_POST), bit 1 how to wake the notifying task when the
++ * listener replies (SAP_DIR_REPLY). A listener that set
++ * SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP always gets current-CPU wakeups.
++ */
++static int seccomp_auto_sync __read_mostly;
++
++/* Tunables of the auto-sync policy (docs/design/auto-sync-policy-v1.md). */
++static int seccomp_auto_sync_n_on __read_mostly = 8;
++static int seccomp_auto_sync_probe __read_mostly = 16;
++static int seccomp_auto_sync_kappa __read_mostly = 1;
++static int seccomp_auto_sync_m_off __read_mostly = 2;
++static int seccomp_auto_sync_explore __read_mostly = 64;
++static int seccomp_auto_sync_backoff __read_mostly = 64;
++static int seccomp_auto_sync_backoff_max __read_mostly = 4096;
++static int seccomp_auto_sync_t_svc_ns __read_mostly = 50000;
++static int seccomp_auto_sync_t_gap_ns __read_mostly = 50000;
++
+ #ifdef CONFIG_SECCOMP_FILTER
++/* Timestamps feed both the trace events and the auto-sync policy. */
++static inline bool seccomp_notif_timestamps(void)
++{
++	return READ_ONCE(seccomp_notif_timing) || READ_ONCE(seccomp_auto_sync);
++}
++
++static inline bool sap_enabled(enum sap_dir_id dir)
++{
++	return READ_ONCE(seccomp_auto_sync) & BIT(dir);
++}
++
++/* Add a sample the way TCP tracks SRTT and RTTVAR (RFC 6298). */
++static void sap_stat_add(struct sap_stat *s, u64 x)
++{
++	s64 err;
++
++	if (!s->n) {
++		s->mu = x;
++		s->sigma = x >> 1;
++		s->n = 1;
++		return;
++	}
++	if (s->n < U32_MAX)
++		s->n++;
++	err = (s64)x - (s64)s->mu;
++	s->mu += err >> 3;
++	s->sigma += ((s64)abs(err) - (s64)s->sigma) >> 2;
++}
++
++static void sap_observe(struct sap_dir *d, bool sync, u64 x)
++{
++	sap_stat_add(&d->st[sync], x);
++	if (!sync && d->state == SAP_ON)
++		d->recheck = 1;
++}
++
++/* Current-CPU wakeups are faster even allowing for their deviation. */
++static bool sap_faster(const struct sap_dir *d)
++{
++	const struct sap_stat *g = &d->st[0], *c = &d->st[1];
++	u64 kappa = READ_ONCE(seccomp_auto_sync_kappa);
++
++	if (!g->n || !c->n)
++		return false;
++	return c->mu + kappa * c->sigma < g->mu;
++}
++
++static void sap_enter(struct sap_dir *d, enum sap_state state)
++{
++	u32 len, max;
++
++	d->state = state;
++	d->bad = 0;
++	switch (state) {
++	case SAP_OFF:
++		d->streak = 0;
++		break;
++	case SAP_PROBE:
++		/* Things may have changed since the last probe. */
++		memset(&d->st[1], 0, sizeof(d->st[1]));
++		break;
++	case SAP_ON:
++		d->recheck = 0;
++		d->backoff = 0;
++		break;
++	case SAP_BACKOFF:
++		len = d->backoff ?: READ_ONCE(seccomp_auto_sync_backoff);
++		max = READ_ONCE(seccomp_auto_sync_backoff_max);
++		len = min(len, max);
++		d->backoff_left = len;
++		d->backoff = len > max / 2 ? max : len * 2;
++		break;
++	}
++}
++
++/*
++ * Called with notify_lock held right before a wakeup in direction @d.
++ * Returns whether to wake the other side on the current CPU.
++ */
++static bool sap_decide(struct sap_dir *d, bool eligible)
++{
++	u32 explore = READ_ONCE(seccomp_auto_sync_explore);
++	bool normal = (++d->tick % explore) == 0;
++
++	switch (d->state) {
++	case SAP_OFF:
++		d->streak = eligible ? d->streak + 1 : 0;
++		if (d->streak >= READ_ONCE(seccomp_auto_sync_n_on))
++			sap_enter(d, SAP_PROBE);
++		break;
++	case SAP_PROBE:
++	case SAP_ON:
++		d->bad = eligible ? 0 : d->bad + 1;
++		if (d->bad >= READ_ONCE(seccomp_auto_sync_m_off)) {
++			sap_enter(d, SAP_OFF);
++		} else if (d->state == SAP_PROBE &&
++			   d->st[1].n >= READ_ONCE(seccomp_auto_sync_probe)) {
++			sap_enter(d, sap_faster(d) ? SAP_ON : SAP_BACKOFF);
++		} else if (d->state == SAP_ON && d->recheck) {
++			d->recheck = 0;
++			if (!sap_faster(d))
++				sap_enter(d, SAP_BACKOFF);
++		}
++		break;
++	case SAP_BACKOFF:
++		if (--d->backoff_left == 0)
++			sap_enter(d, SAP_OFF);
++		break;
++	}
++	return eligible && !normal &&
++	       (d->state == SAP_PROBE || d->state == SAP_ON);
++}
++
++/* E2 and E3, shared by both directions. */
++static bool sap_eligible_common(const struct notification *nf)
++{
++	return nf->inflight == 1 &&	/* E2: only this notification */
++	       single_task_running();	/* E3: nothing else to run here */
++}
++
++/*
++ * Direction SAP_DIR_POST: E1 and E4 on top of the shared conditions. E1 asks
++ * for exactly one listener sleeping in RECV: they all wake up, and a
++ * current-CPU wakeup would pull every one of them onto this CPU.
++ */
++static bool sap_eligible_post(const struct notification *nf)
++{
++	u64 t_svc = READ_ONCE(seccomp_auto_sync_t_svc_ns);
++
++	return atomic_read(&nf->recv_sleepers) == 1 &&	/* E1 */
++	       sap_eligible_common(nf) &&
++	       (!nf->svc.n || nf->svc.mu < t_svc);	/* E4 */
++}
++
+ /* Returns 1 if the parent is an ancestor of the child. */
+ static int is_ancestor(struct seccomp_filter *parent,
+ 		       struct seccomp_filter *child)
+@@ -1190,7 +1417,8 @@ static int seccomp_do_user_notification(int this_syscall,
+ 	long ret = 0;
+ 	struct seccomp_knotif n = {};
+ 	struct seccomp_kaddfd *addfd, *tmp;
+-	bool timing = READ_ONCE(seccomp_notif_timing);
++	bool timing = seccomp_notif_timestamps();
++	bool sync;
+ 	u64 t_wake = 0;
+ 	int cpu_wake = -1;
+ 
+@@ -1205,6 +1433,7 @@ static int seccomp_do_user_notification(int this_syscall,
+ 	n.id = seccomp_next_notify_id(match);
+ 	init_completion(&n.ready);
+ 	list_add_tail(&n.list, &match->notif->notifications);
++	match->notif->inflight++;
+ 	INIT_LIST_HEAD(&n.addfd);
+ 
+ 	atomic_inc(&match->notif->requests);
+@@ -1212,7 +1441,14 @@ static int seccomp_do_user_notification(int this_syscall,
+ 		n.cpu_post = raw_smp_processor_id();
+ 		n.t_post = ktime_get_ns();
+ 	}
+-	if (match->notif->flags & SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP)
++	sync = match->notif->flags & SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP;
++	if (!sync && sap_enabled(SAP_DIR_POST)) {
++		n.elig[SAP_DIR_POST] = sap_eligible_post(match->notif);
++		sync = sap_decide(&match->notif->dir[SAP_DIR_POST],
++				  n.elig[SAP_DIR_POST]);
++		n.sync[SAP_DIR_POST] = sync;
++	}
++	if (sync)
+ 		wake_up_poll_on_current_cpu(&match->wqh, EPOLLIN | EPOLLRDNORM);
+ 	else
+ 		wake_up_poll(&match->wqh, EPOLLIN | EPOLLRDNORM);
+@@ -1286,8 +1522,10 @@ static int seccomp_do_user_notification(int this_syscall,
+ 	 * *reattach* to a notifier right now. If one is added, we'll need to
+ 	 * keep track of the notif itself and make sure they match here.
+ 	 */
+-	if (match->notif)
++	if (match->notif) {
+ 		list_del(&n.list);
++		match->notif->inflight--;
++	}
+ out:
+ 	mutex_unlock(&match->notify_lock);
+ 
+@@ -1587,7 +1825,9 @@ static int recv_wait_event(struct seccomp_filter *filter)
+ 		if (ret)
+ 			return ret;
+ 
++		atomic_inc(&filter->notif->recv_sleepers);
+ 		schedule();
++		atomic_dec(&filter->notif->recv_sleepers);
+ 	}
+ 	finish_wait(&filter->wqh, &wait);
+ 	return 0;
+@@ -1598,7 +1838,7 @@ static long seccomp_notify_recv(struct seccomp_filter *filter,
+ {
+ 	struct seccomp_knotif *knotif = NULL, *cur;
+ 	struct seccomp_notif unotif;
+-	bool timing = READ_ONCE(seccomp_notif_timing);
++	bool timing = seccomp_notif_timestamps();
+ 	u64 t_enter = 0, t_recv = 0;
+ 	int cpu_recv = -1;
+ 	ssize_t ret;
+@@ -1652,6 +1892,14 @@ static long seccomp_notify_recv(struct seccomp_filter *filter,
+ 
+ 		knotif->t_recv = t_recv;
+ 		knotif->cpu_recv = cpu_recv;
++		/* auto-sync: how long waking us up took (SAP_DIR_POST). */
++		if (knotif->elig[SAP_DIR_POST] && knotif->t_post &&
++		    t_recv > knotif->t_post) {
++			sap_observe(&filter->notif->dir[SAP_DIR_POST],
++				    knotif->sync[SAP_DIR_POST],
++				    t_recv - knotif->t_post);
++			knotif->elig[SAP_DIR_POST] = 0;
++		}
+ 		/* How long the listener took to come back for the next one. */
+ 		trace_seccomp_notify_recv(knotif->id,
+ 					  last_send && t_enter > last_send ?
+@@ -1728,10 +1976,14 @@ static long seccomp_notify_send(struct seccomp_filter *filter,
+ 	knotif->error = resp.error;
+ 	knotif->val = resp.val;
+ 	knotif->flags = resp.flags;
+-	if (READ_ONCE(seccomp_notif_timing)) {
++	if (seccomp_notif_timestamps()) {
+ 		knotif->cpu_send = raw_smp_processor_id();
+ 		knotif->t_send = ktime_get_ns();
+ 		filter->notif->last_send = knotif->t_send;
++		/* auto-sync E4: how long the listener took to reply. */
++		if (knotif->t_recv && knotif->t_send > knotif->t_recv)
++			sap_stat_add(&filter->notif->svc,
++				     knotif->t_send - knotif->t_recv);
+ 	}
+ 	if (filter->notif->flags & SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP)
+ 		complete_on_current_cpu(&knotif->ready);
+@@ -2561,6 +2813,96 @@ static int seccomp_actions_logged_handler(const struct ctl_table *ro_table, int
+ }
+ 
+ static const struct ctl_table seccomp_sysctl_table[] = {
++	{
++		.procname	= "auto_sync",
++		.data		= &seccomp_auto_sync,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_THREE,
++	},
++	{
++		.procname	= "auto_sync_n_on",
++		.data		= &seccomp_auto_sync_n_on,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ONE,
++		.extra2		= SYSCTL_ONE_THOUSAND,
++	},
++	{
++		.procname	= "auto_sync_probe",
++		.data		= &seccomp_auto_sync_probe,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ONE,
++		.extra2		= SYSCTL_ONE_THOUSAND,
++	},
++	{
++		.procname	= "auto_sync_kappa",
++		.data		= &seccomp_auto_sync_kappa,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE_HUNDRED,
++	},
++	{
++		.procname	= "auto_sync_m_off",
++		.data		= &seccomp_auto_sync_m_off,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ONE,
++		.extra2		= SYSCTL_ONE_THOUSAND,
++	},
++	{
++		.procname	= "auto_sync_explore",
++		.data		= &seccomp_auto_sync_explore,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ONE,
++		.extra2		= SYSCTL_INT_MAX,
++	},
++	{
++		.procname	= "auto_sync_backoff",
++		.data		= &seccomp_auto_sync_backoff,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ONE,
++		.extra2		= SYSCTL_INT_MAX,
++	},
++	{
++		.procname	= "auto_sync_backoff_max",
++		.data		= &seccomp_auto_sync_backoff_max,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ONE,
++		.extra2		= SYSCTL_INT_MAX,
++	},
++	{
++		.procname	= "auto_sync_t_svc_ns",
++		.data		= &seccomp_auto_sync_t_svc_ns,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_INT_MAX,
++	},
++	{
++		.procname	= "auto_sync_t_gap_ns",
++		.data		= &seccomp_auto_sync_t_gap_ns,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_INT_MAX,
++	},
+ 	{
+ 		.procname	= "notif_timing",
+ 		.data		= &seccomp_notif_timing,
+-- 
+2.43.0
+
