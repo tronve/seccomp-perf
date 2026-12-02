@@ -1,0 +1,9 @@
+# M_OFF(연속 부적격 몇 번이면 직통을 끌지) 비교. 정책 명세서 v1 9장 안건 3
+B0      kernel.seccomp.auto_sync=0
+B1      kernel.seccomp.auto_sync=0 --sync-mode
+C1-m2   kernel.seccomp.auto_sync=1,kernel.seccomp.auto_sync_m_off=2
+C1-m8   kernel.seccomp.auto_sync=1,kernel.seccomp.auto_sync_m_off=8
+C1-m1000 kernel.seccomp.auto_sync=1,kernel.seccomp.auto_sync_m_off=1000
+C-m2    kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_m_off=2
+C-m8    kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_m_off=8
+C-m1000 kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_m_off=1000
