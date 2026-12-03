@@ -21,6 +21,9 @@
 #   state_post_<상태>_pct / state_reply_<상태>_pct
 #       정책이 결정한 상태별 비율. 상태는 off, probe, on, backoff와
 #       none(정책이 결정하지 않음: 그 방향이 꺼졌거나 감독이 플래그를 켬). 다섯 개의 합은 100
+#   fail_post_<e1~e4>_pct / fail_reply_<e2,e3,e5>_pct
+#       정책이 결정할 때 그 조건이 깨져 있던 비율 (한 번에 여러 조건이 깨질 수 있어 합은 100이 아님).
+#       방향 ① 적격 = E1 ∧ E2 ∧ (E3 ∨ E4), 방향 ② 적격 = E2 ∧ (E3 ∨ E5)
 #   직통을 고르지 않은 이유: 적격이 아니면 조건 탈락, 적격인데 off·backoff면 상태 기계,
 #   적격이고 probe·on인데 sync가 아니면 탐색용 일반 깨우기(auto_sync_explore번에 한 번)
 #
@@ -91,6 +94,11 @@ awk -v d="$tmp" '
 		if (val("elig_reply") == 1) er++
 		stp[val("state_post")]++
 		str[val("state_reply")]++
+		fp = val("fail_post"); fr = val("fail_reply")
+		for (i = 1; i <= 5; i++) {
+			if (index(fp, "E" i)) ffp[i]++
+			if (index(fr, "E" i)) ffr[i]++
+		}
 	}
 	/seccomp_notify_recv:/ {
 		g = val("gap_ns")
@@ -111,6 +119,11 @@ awk -v d="$tmp" '
 				printf "state_post_%s_pct,%.1f\n", st[i], 100 * stp[st[i]] / n
 			for (i = 1; i <= 5; i++)
 				printf "state_reply_%s_pct,%.1f\n", st[i], 100 * str[st[i]] / n
+			for (i = 1; i <= 4; i++)
+				printf "fail_post_e%d_pct,%.1f\n", i, 100 * ffp[i] / n
+			for (i = 2; i <= 5; i++)
+				if (i != 4)
+					printf "fail_reply_e%d_pct,%.1f\n", i, 100 * ffr[i] / n
 		}
 	}' "$tmp/trace"
 echo "events_lost,$lost"
