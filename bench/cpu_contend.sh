@@ -6,7 +6,7 @@
 #   --worker-cpu N    pin the workers to CPU N, leave the listener free
 #   --listener-cpu N  pin the listener to CPU N, leave the workers free
 # --hogs 1 puts the hog on that pinned CPU. Other options such as -w, -l,
-# --svc-us and --sync-mode are passed to notify_concurrent.
+# --svc-us, --gap-us and --sync-mode are passed to notify_concurrent.
 # Standard output is reserved for metric,value lines.
 #
 # Binaries are built once in ${TMPDIR:-/tmp}/seccomp-perf-bench/ and rebuilt

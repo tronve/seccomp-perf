@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0
 // For workers > 1, usecs_per_op is amortized total time / total calls, not per-request latency.
 // --svc-us N makes the listener busy-wait N us between RECV and SEND to model
-// supervisor work. --listener-cpu N pins only the listener (parent) after all
+// supervisor work. --gap-us N busy-waits N us after SEND, before the next RECV,
+// to model work after the reply (skipped after the last reply).
+// --listener-cpu N pins only the listener (parent) after all
 // workers are forked, so workers keep the inherited CPU mask.
 
 // Preliminary seccomp user-notification benchmark with concurrent workers.
@@ -45,7 +47,7 @@ static uint64_t parse_u64(const char *s, const char *name)
 	return (uint64_t)n;
 }
 
-static uint64_t parse_svc_us(const char *s)
+static uint64_t parse_us(const char *s, const char *name)
 {
 	char *end;
 	unsigned long long n;
@@ -53,7 +55,7 @@ static uint64_t parse_svc_us(const char *s)
 	errno = 0;
 	n = strtoull(s, &end, 10);
 	if (errno || end == s || *end || s[0] == '-' || n > 1000000)
-		errx(EXIT_FAILURE, "invalid svc-us (0..1000000): %s", s);
+		errx(EXIT_FAILURE, "invalid %s (0..1000000): %s", name, s);
 	return (uint64_t)n;
 }
 
@@ -146,7 +148,7 @@ static int make_listener(void)
 
 int main(int argc, char **argv)
 {
-	uint64_t loops = 100000, svc_us = 0, total, i;
+	uint64_t loops = 100000, svc_us = 0, gap_us = 0, total, i;
 	unsigned workers = 4, w;
 	int sync_mode = 0, worker_cpu = -1, listener_cpu = -1;
 	int listener, start_pipe[2], ready_pipe[2];
@@ -169,14 +171,16 @@ int main(int argc, char **argv)
 		           a + 1 < argc) {
 			listener_cpu = parse_cpu(argv[++a], "listener");
 		} else if (!strcmp(argv[a], "--svc-us") && a + 1 < argc) {
-			svc_us = parse_svc_us(argv[++a]);
+			svc_us = parse_us(argv[++a], "svc-us");
+		} else if (!strcmp(argv[a], "--gap-us") && a + 1 < argc) {
+			gap_us = parse_us(argv[++a], "gap-us");
 		} else if (!strcmp(argv[a], "--sync-mode")) {
 			sync_mode = 1;
 		} else {
 			errx(EXIT_FAILURE,
 			     "usage: %s [-w workers] [-l loops-per-worker] "
 			     "[--worker-cpu N] [--listener-cpu N] [--svc-us N] "
-			     "[--sync-mode]", argv[0]);
+			     "[--gap-us N] [--sync-mode]", argv[0]);
 		}
 	}
 	if (loops > UINT64_MAX / workers)
@@ -248,6 +252,8 @@ int main(int argc, char **argv)
 		} while (rc < 0 && errno == EINTR);
 		if (rc < 0)
 			err(EXIT_FAILURE, "SECCOMP_IOCTL_NOTIF_SEND");
+		if (gap_us && i + 1 < total)
+			busy_wait_us(gap_us);
 	}
 	for (w = 0; w < workers; w++) {
 		int status;
