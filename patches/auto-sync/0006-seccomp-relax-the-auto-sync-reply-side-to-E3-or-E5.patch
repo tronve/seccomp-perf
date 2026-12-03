@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: limdaecheol <eocjf852963@gmail.com>
+Date: Thu, 3 Dec 2026 12:49:10 +0000
+Subject: [PATCH] seccomp: relax the auto-sync reply side to E3 or E5
+
+The reply side required E2, E3 and E5 together, so a busy listener CPU
+alone turned it off. Measured with the listener pinned to a busy CPU,
+that is exactly where a current-CPU reply wins: 2.1us against 34.8us
+with no listener work, 202.5us against 235.6us with 100us of it.
+
+As done for the post side, ask for E2 and either E3 or E5: a busy
+listener CPU only hurts when the listener also takes long to come back
+to RECV, and the state machine still backs off from what is left.
+
+sap_eligible_common() has no user left and goes away.
+---
+ kernel/seccomp.c | 25 +++++++++++--------------
+ 1 file changed, 11 insertions(+), 14 deletions(-)
+
+diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+index c6948bf58..8b56e5f2c 100644
+--- a/kernel/seccomp.c
++++ b/kernel/seccomp.c
+@@ -703,13 +703,6 @@ static u8 sap_trace_bits(const struct sap_dir *d, bool eligible, bool sync)
+ 	       (d->state + 1) << SECCOMP_SAP_TRACE_STATE_SHIFT;
+ }
+ 
+-/* E2 and E3, both required on the reply side. */
+-static bool sap_eligible_common(const struct notification *nf)
+-{
+-	return nf->inflight == 1 &&	/* E2: only this notification */
+-	       single_task_running();	/* E3: nothing else to run here */
+-}
+-
+ /*
+  * Direction SAP_DIR_POST. E1 asks for exactly one listener sleeping in RECV:
+  * they all wake up, and a current-CPU wakeup would pull every one of them
+@@ -731,18 +724,22 @@ static bool sap_eligible_post(const struct notification *nf)
+ }
+ 
+ /*
+- * Direction SAP_DIR_REPLY: E5 on top of the shared conditions. Unlike the
+- * notifying task, which goes to sleep right after its wakeup, the listener
+- * keeps running after it replied. The woken task only gets the CPU once the
+- * listener is back in RECV and sleeps, so a current-CPU wakeup pays off only
+- * for a listener that comes back quickly.
++ * Direction SAP_DIR_REPLY. Unlike the notifying task, which goes to sleep
++ * right after its wakeup, the listener keeps running after it replied. The
++ * woken task only gets the CPU once the listener is back in RECV and sleeps,
++ * which E5 asks to happen soon.
++ *
++ * As on the post side, a busy listener CPU (E3 failing) alone does not make
++ * a current-CPU wakeup a loss as long as the listener comes back quickly
++ * (E5 holding), so either of the two will do.
+  */
+ static bool sap_eligible_reply(const struct notification *nf)
+ {
+ 	u64 t_gap = READ_ONCE(seccomp_auto_sync_t_gap_ns);
++	bool back = !nf->gap.n || nf->gap.mu < t_gap;	/* E5 */
+ 
+-	return sap_eligible_common(nf) &&
+-	       (!nf->gap.n || nf->gap.mu < t_gap);	/* E5 */
++	return nf->inflight == 1 &&			/* E2 */
++	       (single_task_running() || back);		/* E3 or E5 */
+ }
+ 
+ /* Returns 1 if the parent is an ancestor of the child. */
