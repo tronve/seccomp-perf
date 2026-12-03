@@ -1,0 +1,111 @@
+From 63a1d02e3ed320bbdf563b6c316c0c3ffdb16155 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?=EC=9D=B4=EC=A4=80=EC=9B=90?= <jwlee@seccomp-618>
+Date: Fri, 4 Dec 2026 00:32:41 +0900
+Subject: [PATCH] seccomp: drop E2 from the auto-sync post side and E3/E5 from
+ the reply
+
+With 2 or 4 notifying tasks there is nearly always more than one
+notification in flight, so E2 turned both directions off. Current-CPU
+wakeups on both sides were still 15 to 23 times faster there (1.03us
+against 23.6us with 2 tasks, 0.99us against 15.1us with 4).
+
+On the post side E1 already covers what E2 was for: a listener with
+notifications waiting does not sleep in RECV, and when it does sleep it
+is the only task a current-CPU wakeup moves. Leave E2 out there.
+
+On the reply side the woken task waits for the listener to be done with
+this CPU. With notifications waiting the listener goes on to the next
+one instead of sleeping, so allow E2 to fail only while E4 holds and the
+listener replies quickly.
+
+E3 and E5 on the reply side never marked a loss. With the listener
+pinned, a current-CPU reply was as fast as or faster than a normal one
+in all 17 measured cases, including a busy listener CPU and up to 100us
+of listener work before or after the reply. A busy listener CPU with
+100us of work before the reply failed E3 and E5 together and turned the
+reply side off at 239.3us, against 202.6us for current-CPU replies. Any
+cost they add shows up in the reply-side samples, which time the woken
+task until it runs, so leave them to the state machine.
+
+All the conditions are still checked and traced.
+---
+ kernel/seccomp.c | 34 ++++++++++++++++++++--------------
+ 1 file changed, 20 insertions(+), 14 deletions(-)
+
+diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+index 67f9512cc..b49d87038 100644
+--- a/kernel/seccomp.c
++++ b/kernel/seccomp.c
+@@ -731,7 +731,9 @@ static u8 sap_fails_post(const struct notification *nf)
+ /*
+  * Direction SAP_DIR_POST. E1 asks for exactly one listener sleeping in RECV:
+  * they all wake up, and a current-CPU wakeup would pull every one of them
+- * onto this CPU.
++ * onto this CPU. E1 also makes E2 needless here: a listener with more
++ * notifications waiting does not sleep in RECV, and the single listener it
++ * leaves to wake is all a current-CPU wakeup moves, so E2 is only traced.
+  *
+  * A busy waking CPU (E3 failing) alone does not make a current-CPU wakeup a
+  * loss, nor does a listener that takes long to reply (E4 failing) alone; it
+@@ -742,13 +744,14 @@ static bool sap_eligible_post(u8 fails)
+ {
+ 	const u8 both = SECCOMP_SAP_E3 | SECCOMP_SAP_E4;
+ 
+-	return !(fails & (SECCOMP_SAP_E1 | SECCOMP_SAP_E2)) &&	/* E1, E2 */
+-	       (fails & both) != both;				/* E3 or E4 */
++	return !(fails & SECCOMP_SAP_E1) &&		/* E1 */
++	       (fails & both) != both;			/* E3 or E4 */
+ }
+ 
+-/* E2, E3 and E5, the conditions direction SAP_DIR_REPLY checks. */
++/* E2 to E5, the conditions direction SAP_DIR_REPLY checks. */
+ static u8 sap_fails_reply(const struct notification *nf)
+ {
++	u64 t_svc = READ_ONCE(seccomp_auto_sync_t_svc_ns);
+ 	u64 t_gap = READ_ONCE(seccomp_auto_sync_t_gap_ns);
+ 	u8 fails = 0;
+ 
+@@ -756,27 +759,30 @@ static u8 sap_fails_reply(const struct notification *nf)
+ 		fails |= SECCOMP_SAP_E2;
+ 	if (!single_task_running())
+ 		fails |= SECCOMP_SAP_E3;
++	if (nf->svc.n && nf->svc.mu >= t_svc)
++		fails |= SECCOMP_SAP_E4;
+ 	if (nf->gap.n && nf->gap.mu >= t_gap)
+ 		fails |= SECCOMP_SAP_E5;
+ 	return fails;
+ }
+ 
+ /*
+- * Direction SAP_DIR_REPLY. Unlike the notifying task, which goes to sleep
+- * right after its wakeup, the listener keeps running after it replied. The
+- * woken task only gets the CPU once the listener is back in RECV and sleeps,
+- * which E5 asks to happen soon.
++ * Direction SAP_DIR_REPLY. The woken task only gets this CPU once the
++ * listener is done with it. With other notifications waiting (E2 failing)
++ * the listener goes on to the next one instead of sleeping in RECV, which
++ * only costs little if it replies quickly (E4 holding).
+  *
+- * As on the post side, a busy listener CPU (E3 failing) alone does not make
+- * a current-CPU wakeup a loss as long as the listener comes back quickly
+- * (E5 holding), so either of the two will do.
++ * A busy listener CPU (E3) or a listener slow to come back to RECV (E5) has
++ * not made a current-CPU reply lose in any measurement: at worst it stops
++ * paying off. Whatever cost they do add is in the reply-side samples, which
++ * time the woken task until it runs, so the state machine backs off from it
++ * and E3 and E5 are only traced.
+  */
+ static bool sap_eligible_reply(u8 fails)
+ {
+-	const u8 both = SECCOMP_SAP_E3 | SECCOMP_SAP_E5;
++	const u8 both = SECCOMP_SAP_E2 | SECCOMP_SAP_E4;
+ 
+-	return !(fails & SECCOMP_SAP_E2) &&	/* E2 */
+-	       (fails & both) != both;		/* E3 or E5 */
++	return (fails & both) != both;		/* E2 or E4 */
+ }
+ 
+ /* Returns 1 if the parent is an ancestor of the child. */
+-- 
+2.43.0
+
