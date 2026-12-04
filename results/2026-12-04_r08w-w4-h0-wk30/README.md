@@ -1,0 +1,40 @@
+# r08w-w4-h0-wk30
+
+- 날짜: 2026-12-04 11:20:53, 측정한 사람: Minchan Kwon
+- 커널: 6.18.0-seccomp+ #17 SMP Fri Dec  4 05:20:08 UTC 2026
+- 기계: aarch64, 4 CPU
+- 저장소: 1c244f9
+- 측정 명령: `bench/cpu_contend.sh --hogs 0 --listener-cpu 1 --work-us 30 -w 4 -l 5000`
+- 반복: 10회 (예열 1회 제외), 매 회 조건 순서를 무작위로 섞음. 걸린 시간 22초
+- 요약: summary.txt (n, 평균, 중앙값, 최소, 최대)
+
+## 조건 (notify-dirs.conds)
+
+```
+# 알림 경로, 방향별 제거 실험. 형식은 notify.conds와 같다.
+# kernel.seccomp.auto_sync: 0 끔, 1 방향 ①만, 2 방향 ②만, 3 둘 다
+B0 kernel.seccomp.auto_sync=0
+B1 kernel.seccomp.auto_sync=0 --sync-mode
+C1 kernel.seccomp.auto_sync=1
+C2 kernel.seccomp.auto_sync=2
+C  kernel.seccomp.auto_sync=3
+```
+
+## 회차별 순서
+
+```
+1: C1 C2 B0 C B1 
+2: C2 B1 B0 C1 C 
+3: C B1 C2 C1 B0 
+4: B1 C B0 C2 C1 
+5: B1 C2 C1 C B0 
+6: C C2 C1 B0 B1 
+7: B0 C1 C B1 C2 
+8: C2 B1 C1 C B0 
+9: B1 C1 C2 C B0 
+10: B1 C2 C C1 B0 
+```
+
+## 메모
+
+(측정 목적, 눈에 띈 점, 다른 작업을 끄지 못한 것 등을 적는다)
