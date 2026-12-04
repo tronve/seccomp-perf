@@ -42,6 +42,10 @@
 #       _n 표본 수, _mean 평균, _p99 (가장 가까운 순위), _max 최대. 표본이 없으면 _n만 0으로 낸다.
 #       정책의 직통·일반 평균(μ[1]·μ[0])이 튀는 표본에 끌려가는지 볼 때 쓴다.
 #       B1은 정책이 고른 직통이 아니라서(sync 비트 0) 모두 norm으로 들어간다
+#   reply_sync_stay_ns_* / reply_sync_pull_ns_*
+#       reply_sync_ns를 작업자가 이미 감독 CPU에 있던 왕복(stay: cpu_post == cpu_send)과
+#       다른 CPU에서 감독 CPU로 끌려온 왕복(pull)으로 다시 나눈 분포. 지표 모양은 위와 같다.
+#       직통 응답의 꼬리가 작업자를 옮기는 비용에서 오는지 볼 때 쓴다
 #
 # 추적 자체의 비용이 섞이므로 usecs_per_op는 계측을 끈 측정(bench/notify_perf.sh)보다 크다.
 set -euo pipefail
@@ -122,6 +126,8 @@ awk -v d="$tmp" '
 		print p + s + r > (d "/rt_ns")
 		print p > (d (val("sync_post") == 1 ? "/post_sync_ns" : "/post_norm_ns"))
 		print r > (d (val("sync_reply") == 1 ? "/reply_sync_ns" : "/reply_norm_ns"))
+		if (val("sync_reply") == 1)
+			print r > (d (val("cpu_post") == val("cpu_send") ? "/reply_sync_stay_ns" : "/reply_sync_pull_ns"))
 		n++
 		if (val("cpu_post") == val("cpu_recv")) sp++
 		if (val("cpu_send") == val("cpu_wake")) sr++
@@ -180,7 +186,7 @@ for m in post_ns svc_ns reply_ns rt_ns gap_ns; do
 done
 
 # 직통·일반으로 나눈 방향별 지연: 표본 수, 평균, p99, 최대.
-for m in post_sync_ns post_norm_ns reply_sync_ns reply_norm_ns; do
+for m in post_sync_ns post_norm_ns reply_sync_ns reply_norm_ns reply_sync_stay_ns reply_sync_pull_ns; do
 	if [ ! -s "$tmp/$m" ]; then
 		echo "${m}_n,0"
 		continue
