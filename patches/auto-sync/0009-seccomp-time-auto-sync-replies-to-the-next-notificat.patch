@@ -1,0 +1,330 @@
+From a1379d56af5e974995c5b58ba719ce9a6ae27a77 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?=EC=9D=B4=EC=A4=80=EC=9B=90?= <jwlee@seccomp-618>
+Date: Fri, 4 Dec 2026 23:40:25 +0900
+Subject: [PATCH] seccomp: time auto-sync replies to the next notification,
+ steady ON
+
+With one notifying task, a busy listener CPU and 100us of listener work,
+replies on the current CPU (0.54us median to run against 14.3us) were
+turned off half the time and the reply side ended up as slow as normal
+wakeups (233.2us against 202.8us for SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP).
+Kept in SAP_ON they matched the flag (203.0us). Each exploring normal
+wakeup moved the task off the listener CPU, bringing it back made the
+next replies wait for milliseconds, and one such sample pushed the
+1/8-weighted average past the normal one and the state machine into
+SAP_BACKOFF, after which the same happened on the next probe.
+
+With 100us of work in the task between system calls instead, the reply
+side ended up 8% slower than normal wakeups (141.4us against 130.7us).
+A task woken on the busy listener CPU runs its work there more slowly,
+which the time until it runs, the only thing sampled, does not show.
+
+Three changes, each with a sysctl to turn it back off for comparison:
+
+- auto_sync_reply_round (default 1): time a reply from its sending to the
+  same task's next notification being received. That takes in how fast
+  the task runs where it was woken and how cheaply it wakes the listener
+  next. The reply is kept in a small per-listener table hashed by task
+  until then; round trips over 100ms are left out as the task doing
+  something else. 0 times until the task runs, as before.
+
+- auto_sync_k_slow (default 4): leave SAP_ON only after this many rechecks
+  in a row find current-CPU wakeups not faster. 1 is the old behaviour.
+
+- auto_sync_warmup (default 4): leave out this many current-CPU samples
+  after entering SAP_PROBE and after each exploring normal wakeup, which
+  may have moved the other side away. 0 leaves none out.
+---
+ kernel/seccomp.c | 150 +++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 145 insertions(+), 5 deletions(-)
+
+diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+index 52b234bfe..c682c641c 100644
+--- a/kernel/seccomp.c
++++ b/kernel/seccomp.c
+@@ -37,6 +37,7 @@
+ #ifdef CONFIG_SECCOMP_FILTER
+ #include <linux/file.h>
+ #include <linux/filter.h>
++#include <linux/hash.h>
+ #include <linux/pid.h>
+ #include <linux/ptrace.h>
+ #include <linux/capability.h>
+@@ -95,6 +96,10 @@ struct sap_stat {
+  * struct sap_dir - auto-sync policy state of one wakeup direction
+  * @state: One of enum sap_state.
+  * @recheck: In SAP_ON, a new normal-wakeup sample came in.
++ * @slow: In SAP_ON, rechecks in a row that found current-CPU wakeups not
++ *        faster.
++ * @warm: Current-CPU samples still to leave out after the other side may
++ *        have been moved away (entering SAP_PROBE, an exploring wakeup).
+  * @streak: In SAP_OFF, eligible wakeups in a row.
+  * @bad: In SAP_PROBE and SAP_ON, ineligible wakeups in a row.
+  * @tick: Wakeup counter, to do a normal wakeup every explore-th time.
+@@ -107,6 +112,8 @@ struct sap_stat {
+ struct sap_dir {
+ 	u8 state;
+ 	u8 recheck;
++	u8 slow;
++	u8 warm;
+ 	u16 streak;
+ 	u16 bad;
+ 	u32 tick;
+@@ -115,6 +122,23 @@ struct sap_dir {
+ 	struct sap_stat st[2];
+ };
+ 
++/**
++ * struct sap_round - a reply whose round trip has yet to be timed
++ * @task: The task replied to. Only compared with current, never followed.
++ * @t_send: When the reply was sent.
++ * @sync: Whether the reply woke @task on the current CPU.
++ */
++struct sap_round {
++	const struct task_struct *task;
++	u64 t_send;
++	bool sync;
++};
++
++#define SAP_ROUND_BITS	3
++
++/* Longer round trips are taken to be the task busy with something else. */
++#define SAP_ROUND_MAX_NS	(100 * NSEC_PER_MSEC)
++
+ struct seccomp_knotif {
+ 	/* The struct pid of the task whose filter triggered the notification */
+ 	struct task_struct *task;
+@@ -174,6 +198,13 @@ struct seccomp_knotif {
+ 	 * (SECCOMP_SAP_TRACE_*). Unlike @elig, it is never cleared.
+ 	 */
+ 	u16 sap_trace[SAP_NR_DIRS];
++	/*
++	 * auto-sync, SAP_DIR_REPLY round trips: when the previous reply to
++	 * this task was sent (0 if none to time) and whether it was done on
++	 * the current CPU. Taken from notification::round when posted.
++	 */
++	u64 t_prev_send;
++	u8 prev_sync;
+ };
+ 
+ /**
+@@ -229,6 +260,8 @@ struct seccomp_kaddfd {
+  * @svc: Time from receiving a notification to replying to it (auto-sync E4).
+  * @gap: Time from a reply to coming back to receive (auto-sync E5).
+  * @dir: auto-sync policy state per wakeup direction.
++ * @round: Replies whose round trip to the next notification of the same task
++ *         is still running, hashed by task (auto-sync SAP_DIR_REPLY).
+  */
+ 
+ struct notification {
+@@ -240,6 +273,7 @@ struct notification {
+ 	atomic_t recv_sleepers;
+ 	struct sap_stat svc, gap;
+ 	struct sap_dir dir[SAP_NR_DIRS];
++	struct sap_round round[1 << SAP_ROUND_BITS];
+ };
+ 
+ #ifdef SECCOMP_ARCH_NATIVE
+@@ -567,7 +601,7 @@ static int seccomp_notif_timing __read_mostly;
+  */
+ static int seccomp_auto_sync __read_mostly;
+ 
+-/* Tunables of the auto-sync policy (docs/design/auto-sync-policy-v1.md). */
++/* Tunables of the auto-sync policy (docs/design/auto-sync-policy-v2.md). */
+ static int seccomp_auto_sync_n_on __read_mostly = 8;
+ static int seccomp_auto_sync_probe __read_mostly = 16;
+ static int seccomp_auto_sync_kappa __read_mostly = 1;
+@@ -577,6 +611,9 @@ static int seccomp_auto_sync_backoff __read_mostly = 64;
+ static int seccomp_auto_sync_backoff_max __read_mostly = 4096;
+ static int seccomp_auto_sync_t_svc_ns __read_mostly = 50000;
+ static int seccomp_auto_sync_t_gap_ns __read_mostly = 50000;
++static int seccomp_auto_sync_k_slow __read_mostly = 4;
++static int seccomp_auto_sync_warmup __read_mostly = 4;
++static int seccomp_auto_sync_reply_round __read_mostly = 1;
+ 
+ #ifdef CONFIG_SECCOMP_FILTER
+ /* Timestamps feed both the trace events and the auto-sync policy. */
+@@ -610,6 +647,10 @@ static void sap_stat_add(struct sap_stat *s, u64 x)
+ 
+ static void sap_observe(struct sap_dir *d, bool sync, u64 x)
+ {
++	if (sync && d->warm) {
++		d->warm--;
++		return;
++	}
+ 	sap_stat_add(&d->st[sync], x);
+ 	if (!sync && d->state == SAP_ON)
+ 		d->recheck = 1;
+@@ -639,9 +680,11 @@ static void sap_enter(struct sap_dir *d, enum sap_state state)
+ 	case SAP_PROBE:
+ 		/* Things may have changed since the last probe. */
+ 		memset(&d->st[1], 0, sizeof(d->st[1]));
++		d->warm = READ_ONCE(seccomp_auto_sync_warmup);
+ 		break;
+ 	case SAP_ON:
+ 		d->recheck = 0;
++		d->slow = 0;
+ 		d->backoff = 0;
+ 		break;
+ 	case SAP_BACKOFF:
+@@ -678,10 +721,23 @@ static bool sap_decide(struct sap_dir *d, bool eligible)
+ 			   d->st[1].n >= READ_ONCE(seccomp_auto_sync_probe)) {
+ 			sap_enter(d, sap_faster(d) ? SAP_ON : SAP_BACKOFF);
+ 		} else if (d->state == SAP_ON && d->recheck) {
++			/*
++			 * One recheck can catch a burst of slow samples, such
++			 * as right after the other side was moved back here.
++			 */
+ 			d->recheck = 0;
+-			if (!sap_faster(d))
++			if (sap_faster(d))
++				d->slow = 0;
++			else if (++d->slow >= READ_ONCE(seccomp_auto_sync_k_slow))
+ 				sap_enter(d, SAP_BACKOFF);
+ 		}
++		/*
++		 * An exploring normal wakeup may move the other side away,
++		 * and bringing it back costs the next current-CPU wakeups.
++		 */
++		if (eligible && normal &&
++		    (d->state == SAP_PROBE || d->state == SAP_ON))
++			d->warm = READ_ONCE(seccomp_auto_sync_warmup);
+ 		break;
+ 	case SAP_BACKOFF:
+ 		if (--d->backoff_left == 0)
+@@ -692,6 +748,49 @@ static bool sap_decide(struct sap_dir *d, bool eligible)
+ 	       (d->state == SAP_PROBE || d->state == SAP_ON);
+ }
+ 
++/*
++ * SAP_DIR_REPLY samples by default run from a reply to the same task's next
++ * notification being received, not just until the task runs: a task woken
++ * on the listener's CPU may get there quickly yet run slower there, or make
++ * the listener cheaper to wake next time. Both show up only in the round
++ * trip. Unlike the time to run, it is known one notification later, so the
++ * reply is kept per task until then.
++ */
++static inline bool sap_reply_round(void)
++{
++	return READ_ONCE(seccomp_auto_sync_reply_round);
++}
++
++static struct sap_round *sap_round_slot(struct notification *nf,
++					const struct task_struct *task)
++{
++	return &nf->round[hash_ptr(task, SAP_ROUND_BITS)];
++}
++
++/* Called with notify_lock held when replying to @n. */
++static void sap_round_start(struct notification *nf,
++			    const struct seccomp_knotif *n)
++{
++	struct sap_round *r = sap_round_slot(nf, n->task);
++
++	/* Another task in the slot loses its sample. */
++	r->task = n->task;
++	r->t_send = n->t_send;
++	r->sync = n->sync[SAP_DIR_REPLY];
++}
++
++/* Called with notify_lock held when current posts @n. */
++static void sap_round_take(struct notification *nf, struct seccomp_knotif *n)
++{
++	struct sap_round *r = sap_round_slot(nf, current);
++
++	if (r->task != current)
++		return;
++	n->t_prev_send = r->t_send;
++	n->prev_sync = r->sync;
++	r->task = NULL;
++}
++
+ /* Right after sap_decide(): what to report in seccomp_notify_roundtrip. */
+ static u16 sap_trace_bits(const struct sap_dir *d, bool eligible, bool sync,
+ 			  u8 fails)
+@@ -1520,6 +1619,8 @@ static int seccomp_do_user_notification(int this_syscall,
+ 		n.cpu_post = raw_smp_processor_id();
+ 		n.t_post = ktime_get_ns();
+ 	}
++	if (sap_enabled(SAP_DIR_REPLY) && sap_reply_round())
++		sap_round_take(match->notif, &n);
+ 	sync = match->notif->flags & SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP;
+ 	if (!sync && sap_enabled(SAP_DIR_POST)) {
+ 		u8 fails = sap_fails_post(match->notif);
+@@ -1590,10 +1691,12 @@ static int seccomp_do_user_notification(int this_syscall,
+ 					       n.sap_trace[SAP_DIR_REPLY]);
+ 
+ 	/*
+-	 * auto-sync: how long waking us up took (SAP_DIR_REPLY). The listener
+-	 * may have gone away since it replied, taking the policy state along.
++	 * auto-sync: how long waking us up took (SAP_DIR_REPLY), unless the
++	 * round trip is timed instead. The listener may have gone away since
++	 * it replied, taking the policy state along.
+ 	 */
+-	if (n.elig[SAP_DIR_REPLY] && match->notif && t_wake > n.t_send)
++	if (n.elig[SAP_DIR_REPLY] && match->notif && t_wake > n.t_send &&
++	    !sap_reply_round())
+ 		sap_observe(&match->notif->dir[SAP_DIR_REPLY],
+ 			    n.sync[SAP_DIR_REPLY], t_wake - n.t_send);
+ 
+@@ -1993,6 +2096,13 @@ static long seccomp_notify_recv(struct seccomp_filter *filter,
+ 				    t_recv - knotif->t_post);
+ 			knotif->elig[SAP_DIR_POST] = 0;
+ 		}
++		/* The round trip of the previous reply to this task. */
++		if (knotif->t_prev_send && t_recv > knotif->t_prev_send &&
++		    t_recv - knotif->t_prev_send < SAP_ROUND_MAX_NS)
++			sap_observe(&filter->notif->dir[SAP_DIR_REPLY],
++				    knotif->prev_sync,
++				    t_recv - knotif->t_prev_send);
++		knotif->t_prev_send = 0;
+ 		/* How long the listener took to come back for the next one. */
+ 		if (last_send && t_enter > last_send) {
+ 			gap = t_enter - last_send;
+@@ -2092,6 +2202,9 @@ static long seccomp_notify_send(struct seccomp_filter *filter,
+ 		knotif->sap_trace[SAP_DIR_REPLY] =
+ 			sap_trace_bits(&filter->notif->dir[SAP_DIR_REPLY],
+ 				       knotif->elig[SAP_DIR_REPLY], sync, fails);
++		if (knotif->elig[SAP_DIR_REPLY] && knotif->t_send &&
++		    sap_reply_round())
++			sap_round_start(filter->notif, knotif);
+ 	}
+ 	if (sync)
+ 		complete_on_current_cpu(&knotif->ready);
+@@ -3011,6 +3124,33 @@ static const struct ctl_table seccomp_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_INT_MAX,
+ 	},
++	{
++		.procname	= "auto_sync_k_slow",
++		.data		= &seccomp_auto_sync_k_slow,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ONE,
++		.extra2		= SYSCTL_ONE_HUNDRED,
++	},
++	{
++		.procname	= "auto_sync_warmup",
++		.data		= &seccomp_auto_sync_warmup,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE_HUNDRED,
++	},
++	{
++		.procname	= "auto_sync_reply_round",
++		.data		= &seccomp_auto_sync_reply_round,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE,
++	},
+ 	{
+ 		.procname	= "notif_timing",
+ 		.data		= &seccomp_notif_timing,
+-- 
+2.43.0
+
