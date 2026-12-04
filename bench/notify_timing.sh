@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 # 알림 왕복의 시점별 지연을 커널 추적 지점으로 모아 "지표,값" 줄로 낸다 (scripts/run_bench.sh용).
-# perf bench sched seccomp-notify 1회를 돌리는 동안 kernel.seccomp.notif_timing을 켜고
+# 측정 1회를 돌리는 동안 kernel.seccomp.notif_timing을 켜고
 # seccomp:seccomp_notify_roundtrip, seccomp:seccomp_notify_recv 이벤트를 읽는다.
 #
-# 사용법: bench/notify_timing.sh [perf 인자...]   예: bench/notify_timing.sh --sync-mode
-#   PERF=경로      perf 실행 파일 (기본: perf)
-#   LOOPS=횟수     왕복 횟수 (기본: 100000). 추적 버퍼에 다 들어가는 크기여야 한다
+# 사용법:
+#   bench/notify_timing.sh [perf 인자...]       perf bench sched seccomp-notify를 감싼다
+#       예: bench/notify_timing.sh --sync-mode
+#   bench/notify_timing.sh -- <명령> [인자...]  아무 측정 명령이나 감싼다
+#       예: bench/notify_timing.sh -- bench/cpu_contend.sh --hogs 1 --listener-cpu 1 \
+#               --svc-us 100 -w 1 -l 20000
+#           bench/notify_timing.sh -- /tmp/seccomp-perf-bench/notify_concurrent -w 2 -l 50000
+#       감싼 명령은 sudo 전의 사용자로 돌고, 그 명령의 "지표,값" 줄을 먼저 그대로 낸다.
+#       왕복 횟수는 명령의 인자(-l 등)로 정하며, 추적 버퍼에 다 들어가는 크기여야 한다.
+#       run_bench.sh가 붙이는 조건 인자(--sync-mode 등)는 감싼 명령의 끝에 붙는다.
+#   PERF=경로      perf 실행 파일 (기본: perf, perf 모드만)
+#   LOOPS=횟수     왕복 횟수 (기본: 100000, perf 모드만). 추적 버퍼에 다 들어가는 크기여야 한다
 #   BUF_KB=크기    CPU당 추적 버퍼 크기 (기본: 32768)
 #
 # 지표 (시간은 ns, p50은 중앙값):
@@ -38,6 +47,11 @@ CTL=/proc/sys/kernel/seccomp/notif_timing
 PERF=${PERF:-perf}
 LOOPS=${LOOPS:-100000}
 BUF_KB=${BUF_KB:-32768}
+WRAP=0
+if [ "${1:-}" = "--" ]; then
+	WRAP=1
+	[ $# -ge 2 ] || { echo "사용법: $0 -- <명령> [인자...]" >&2; exit 2; }
+fi
 
 # 추적 버퍼와 sysctl을 만지므로 root가 필요하다. run_bench.sh는 일반 사용자로 부르므로 스스로 올린다.
 [ "$(id -u)" -eq 0 ] || exec sudo PERF="$PERF" LOOPS="$LOOPS" BUF_KB="$BUF_KB" "$0" "$@"
@@ -62,14 +76,28 @@ echo "$BUF_KB" > "$INST/buffer_size_kb"
 echo 1 > "$INST/events/seccomp/enable"
 echo 1 > "$CTL"
 
-"$PERF" bench sched seccomp-notify -l "$LOOPS" "$@" > "$tmp/perf.out"
+if [ "$WRAP" -eq 1 ]; then
+	shift
+	# 측정 명령은 root가 아니어도 되고, root로 돌리면 빌드 산출물이 root 소유가 된다.
+	if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+		sudo -u "$SUDO_USER" -- "$@" > "$tmp/cmd.out"
+	else
+		"$@" > "$tmp/cmd.out"
+	fi
+else
+	"$PERF" bench sched seccomp-notify -l "$LOOPS" "$@" > "$tmp/perf.out"
+fi
 
 echo 0 > "$INST/events/seccomp/enable"
 echo "$old" > "$CTL"
 cat "$INST/trace" > "$tmp/trace"
 lost=$(cat "$INST"/per_cpu/cpu*/stats | awk '/^overrun:|^dropped events:/ { s += $NF } END { print s + 0 }')
 
-awk '/usecs\/op/ { print "usecs_per_op," $1 }' "$tmp/perf.out"
+if [ "$WRAP" -eq 1 ]; then
+	cat "$tmp/cmd.out"
+else
+	awk '/usecs\/op/ { print "usecs_per_op," $1 }' "$tmp/perf.out"
+fi
 
 # 이벤트 줄에서 이름=값 쌍을 뽑아 지표별 파일로 나눈다.
 awk -v d="$tmp" '
