@@ -37,6 +37,11 @@
 #       방향 ②의 E3·E5는 판정에 안 쓰고 추적에만 남는다
 #   직통을 고르지 않은 이유: 적격이 아니면 조건 탈락, 적격인데 off·backoff면 상태 기계,
 #   적격이고 probe·on인데 sync가 아니면 탐색용 일반 깨우기(auto_sync_explore번에 한 번)
+#   post_sync_ns_* / post_norm_ns_* / reply_sync_ns_* / reply_norm_ns_*
+#       방향별 지연을 정책이 같은 CPU 깨우기를 고른 왕복(sync)과 아닌 왕복(norm)으로 나눈 분포.
+#       _n 표본 수, _mean 평균, _p99 (가장 가까운 순위), _max 최대. 표본이 없으면 _n만 0으로 낸다.
+#       정책의 직통·일반 평균(μ[1]·μ[0])이 튀는 표본에 끌려가는지 볼 때 쓴다.
+#       B1은 정책이 고른 직통이 아니라서(sync 비트 0) 모두 norm으로 들어간다
 #
 # 추적 자체의 비용이 섞이므로 usecs_per_op는 계측을 끈 측정(bench/notify_perf.sh)보다 크다.
 set -euo pipefail
@@ -115,6 +120,8 @@ awk -v d="$tmp" '
 		print s > (d "/svc_ns")
 		print r > (d "/reply_ns")
 		print p + s + r > (d "/rt_ns")
+		print p > (d (val("sync_post") == 1 ? "/post_sync_ns" : "/post_norm_ns"))
+		print r > (d (val("sync_reply") == 1 ? "/reply_sync_ns" : "/reply_norm_ns"))
 		n++
 		if (val("cpu_post") == val("cpu_recv")) sp++
 		if (val("cpu_send") == val("cpu_wake")) sr++
@@ -169,5 +176,22 @@ for m in post_ns svc_ns reply_ns rt_ns gap_ns; do
 			print m "_p50," v[int((NR + 1) / 2)]
 			i = int(NR * 0.9); if (i < 1) i = 1
 			print m "_p90," v[i]
+		}'
+done
+
+# 직통·일반으로 나눈 방향별 지연: 표본 수, 평균, p99, 최대.
+for m in post_sync_ns post_norm_ns reply_sync_ns reply_norm_ns; do
+	if [ ! -s "$tmp/$m" ]; then
+		echo "${m}_n,0"
+		continue
+	fi
+	sort -n "$tmp/$m" | awk -v m="$m" '
+		{ v[NR] = $1; s += $1 }
+		END {
+			print m "_n," NR
+			printf "%s_mean,%.1f\n", m, s / NR
+			i = int(NR * 0.99); if (i < NR * 0.99) i++; if (i < 1) i = 1
+			print m "_p99," v[i]
+			print m "_max," v[NR]
 		}'
 done
