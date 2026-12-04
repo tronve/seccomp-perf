@@ -3,6 +3,8 @@
 // --svc-us N makes the listener busy-wait N us between RECV and SEND to model
 // supervisor work. --gap-us N busy-waits N us after SEND, before the next RECV,
 // to model work after the reply (skipped after the last reply).
+// --work-us N makes each worker busy-wait N us between its syscalls to model
+// application work (skipped after the worker's last syscall).
 // --listener-cpu N pins only the listener (parent) after all
 // workers are forked, so workers keep the inherited CPU mask.
 
@@ -148,7 +150,7 @@ static int make_listener(void)
 
 int main(int argc, char **argv)
 {
-	uint64_t loops = 100000, svc_us = 0, gap_us = 0, total, i;
+	uint64_t loops = 100000, svc_us = 0, gap_us = 0, work_us = 0, total, i;
 	unsigned workers = 4, w;
 	int sync_mode = 0, worker_cpu = -1, listener_cpu = -1;
 	int listener, start_pipe[2], ready_pipe[2];
@@ -174,13 +176,16 @@ int main(int argc, char **argv)
 			svc_us = parse_us(argv[++a], "svc-us");
 		} else if (!strcmp(argv[a], "--gap-us") && a + 1 < argc) {
 			gap_us = parse_us(argv[++a], "gap-us");
+		} else if (!strcmp(argv[a], "--work-us") && a + 1 < argc) {
+			work_us = parse_us(argv[++a], "work-us");
 		} else if (!strcmp(argv[a], "--sync-mode")) {
 			sync_mode = 1;
 		} else {
 			errx(EXIT_FAILURE,
 			     "usage: %s [-w workers] [-l loops-per-worker] "
 			     "[--worker-cpu N] [--listener-cpu N] [--svc-us N] "
-			     "[--gap-us N] [--sync-mode]", argv[0]);
+			     "[--gap-us N] [--work-us N] [--sync-mode]",
+			     argv[0]);
 		}
 	}
 	if (loops > UINT64_MAX / workers)
@@ -211,6 +216,8 @@ int main(int argc, char **argv)
 			for (i = 0; i < loops; i++) {
 				if (syscall(__NR_gettid) != INT_MAX)
 					_exit(2);
+				if (work_us && i + 1 < loops)
+					busy_wait_us(work_us);
 			}
 			_exit(0);
 		}
