@@ -1,0 +1,6 @@
+# 방향 ② 상태 기계를 ON에 묶어 두는 비교. 형식은 notify.conds와 같다.
+# kernel.seccomp.auto_sync_explore를 최대로 두면 ON에서 일반 표본이 안 들어와 재비교 없이 ON에 머문다
+B0  kernel.seccomp.auto_sync=0,kernel.seccomp.auto_sync_explore=64
+B1  kernel.seccomp.auto_sync=0,kernel.seccomp.auto_sync_explore=64 --sync-mode
+C2  kernel.seccomp.auto_sync=2,kernel.seccomp.auto_sync_explore=64
+C2x kernel.seccomp.auto_sync=2,kernel.seccomp.auto_sync_explore=2147483647
