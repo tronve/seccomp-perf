@@ -1,0 +1,7 @@
+# 판단 기준 κ 비교 (방향 ② 상태 기계). 형식은 notify.conds와 같다.
+# kernel.seccomp.auto_sync_kappa: 직통 평균 + κ×편차 < 일반 평균이면 직통이 빠르다고 본다 (기본 1)
+B0   kernel.seccomp.auto_sync=0,kernel.seccomp.auto_sync_kappa=1
+B1   kernel.seccomp.auto_sync=0,kernel.seccomp.auto_sync_kappa=1 --sync-mode
+C2k1 kernel.seccomp.auto_sync=2,kernel.seccomp.auto_sync_kappa=1
+C2k0 kernel.seccomp.auto_sync=2,kernel.seccomp.auto_sync_kappa=0
+Ck0  kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_kappa=0
