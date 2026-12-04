@@ -1,0 +1,6 @@
+# 확인 간격(explore) 비교. 0009에서 왕복 표본만 켠 Cr(reply_round=1, k_slow=1, warmup=0)에 explore만 바꾼다
+B0 kernel.seccomp.auto_sync=0,kernel.seccomp.auto_sync_explore=64
+B1 kernel.seccomp.auto_sync=0,kernel.seccomp.auto_sync_explore=64 --sync-mode
+Cr64 kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_reply_round=1,kernel.seccomp.auto_sync_k_slow=1,kernel.seccomp.auto_sync_warmup=0,kernel.seccomp.auto_sync_explore=64
+Cr256 kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_reply_round=1,kernel.seccomp.auto_sync_k_slow=1,kernel.seccomp.auto_sync_warmup=0,kernel.seccomp.auto_sync_explore=256
+Cr1024 kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_reply_round=1,kernel.seccomp.auto_sync_k_slow=1,kernel.seccomp.auto_sync_warmup=0,kernel.seccomp.auto_sync_explore=1024
