@@ -1,0 +1,8 @@
+# 0011 적응형 explore 비교. 모두 0010 기본(왕복 표본, k_slow 1, warmup 0)에 explore 256
+# C = 0010 그대로(explore_max 0), Ca1k·Ca4k = 적응형 상한 1024·4096, Cx1k = explore 1024 고정(r10 참고)
+B0 kernel.seccomp.auto_sync=0
+B1 kernel.seccomp.auto_sync=0 --sync-mode
+C kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_reply_round=1,kernel.seccomp.auto_sync_k_slow=1,kernel.seccomp.auto_sync_warmup=0,kernel.seccomp.auto_sync_explore=256,kernel.seccomp.auto_sync_explore_max=0
+Ca1k kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_reply_round=1,kernel.seccomp.auto_sync_k_slow=1,kernel.seccomp.auto_sync_warmup=0,kernel.seccomp.auto_sync_explore=256,kernel.seccomp.auto_sync_explore_max=1024
+Ca4k kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_reply_round=1,kernel.seccomp.auto_sync_k_slow=1,kernel.seccomp.auto_sync_warmup=0,kernel.seccomp.auto_sync_explore=256,kernel.seccomp.auto_sync_explore_max=4096
+Cx1k kernel.seccomp.auto_sync=3,kernel.seccomp.auto_sync_reply_round=1,kernel.seccomp.auto_sync_k_slow=1,kernel.seccomp.auto_sync_warmup=0,kernel.seccomp.auto_sync_explore=1024,kernel.seccomp.auto_sync_explore_max=0
