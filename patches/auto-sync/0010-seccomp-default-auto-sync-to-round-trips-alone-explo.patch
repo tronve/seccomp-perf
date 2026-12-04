@@ -1,0 +1,53 @@
+From 9d84edcea363a8b719d3e252e48cf0216275cf4d Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?=EC=9D=B4=EC=A4=80=EC=9B=90?= <jwlee@seccomp-618>
+Date: Sat, 5 Dec 2026 02:36:52 +0900
+Subject: [PATCH] seccomp: default auto-sync to round trips alone, explore
+ every 256th
+
+Of the three changes in the previous patch only the round-trip reply
+samples paid off. With one notifying task doing 100us of work between
+system calls next to a busy listener CPU, they cut the loss against
+normal wakeups from 11% to 2% (129.9us against 127.4us). Leaving SAP_ON
+only after 4 slow rechecks and leaving out the first 4 current-CPU
+samples instead grew it to 22% (155.4us), and to 23% with all three on:
+round-trip samples are noisy, a probe now and then finds current-CPU
+wakeups faster by chance, and both changes kept the policy in SAP_ON
+longer after that. Turn them off by default, auto_sync_k_slow = 1 and
+auto_sync_warmup = 0, and keep them as options.
+
+With round-trip samples alone, exploring with a normal wakeup every
+256th time instead of every 64th was as good or better in all five cases
+measured. With one notifying task, a busy listener CPU and 100us of
+listener work it got 221.2us against 235.4us (normal wakeups 236.2us,
+current-CPU wakeups 202.6us), and stayed within 3% of normal wakeups
+where current-CPU wakeups lose. Every 1024th time got that case to
+207.6us but was 17% slower than normal wakeups with a busy CPU and 30us
+of listener work, being slow to notice a real loss.
+---
+ kernel/seccomp.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+index c682c641c..2264edb64 100644
+--- a/kernel/seccomp.c
++++ b/kernel/seccomp.c
+@@ -606,13 +606,13 @@ static int seccomp_auto_sync_n_on __read_mostly = 8;
+ static int seccomp_auto_sync_probe __read_mostly = 16;
+ static int seccomp_auto_sync_kappa __read_mostly = 1;
+ static int seccomp_auto_sync_m_off __read_mostly = 8;
+-static int seccomp_auto_sync_explore __read_mostly = 64;
++static int seccomp_auto_sync_explore __read_mostly = 256;
+ static int seccomp_auto_sync_backoff __read_mostly = 64;
+ static int seccomp_auto_sync_backoff_max __read_mostly = 4096;
+ static int seccomp_auto_sync_t_svc_ns __read_mostly = 50000;
+ static int seccomp_auto_sync_t_gap_ns __read_mostly = 50000;
+-static int seccomp_auto_sync_k_slow __read_mostly = 4;
+-static int seccomp_auto_sync_warmup __read_mostly = 4;
++static int seccomp_auto_sync_k_slow __read_mostly = 1;
++static int seccomp_auto_sync_warmup __read_mostly;
+ static int seccomp_auto_sync_reply_round __read_mostly = 1;
+ 
+ #ifdef CONFIG_SECCOMP_FILTER
+-- 
+2.43.0
+
