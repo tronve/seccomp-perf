@@ -1,0 +1,116 @@
+From 4b165429df89dd80edfa8ece1f2ea908a8e70687 Mon Sep 17 00:00:00 2001
+From: Minchan Kwon <tronve@naver.com>
+Date: Sat, 5 Dec 2026 09:39:35 +0000
+Subject: [PATCH] seccomp: back off auto-sync probes that never get to a
+ verdict
+
+With the notifying task pinned to a busy CPU and 30us of listener work,
+runs split between about 55us (normal wakeups: 55-62us) and about 66us
+(SECCOMP_USER_NOTIF_FD_SYNC_WAKE_UP: 67-69us). The post side never got
+to a verdict there: the listener was asleep in RECV (E1) for only 7-13%
+of the notifications, so each SAP_PROBE fell back to SAP_OFF after 8
+ineligible ones in a row, long before its 16 current-CPU samples. It
+was in SAP_ON or SAP_BACKOFF for 0-0.7% of the wakeups. The 1-2% that
+did go to the current CPU while probing moved the listener next to the
+busy task, and normal wakeups then kept it there: it received on the
+task's CPU 88-93% of the time against none with normal wakeups alone.
+With the post side off, all 10 runs were 54-59us.
+
+Count probes that fall back to SAP_OFF before a verdict, and after
+auto_sync_probe_aborts of them in a row (default 3) go to SAP_BACKOFF
+instead, as if the probe had found current-CPU wakeups slower. A verdict
+either way starts the count again. 0 never backs off this way.
+---
+ kernel/seccomp.c | 32 +++++++++++++++++++++++++++++++-
+ 1 file changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/kernel/seccomp.c b/kernel/seccomp.c
+index dd0fa3b05..ff647169a 100644
+--- a/kernel/seccomp.c
++++ b/kernel/seccomp.c
+@@ -106,6 +106,7 @@ struct sap_stat {
+  *        faster.
+  * @warm: Current-CPU samples still to leave out after the other side may
+  *        have been moved away (entering SAP_PROBE, an exploring wakeup).
++ * @aborts: SAP_PROBEs in a row that fell back to SAP_OFF before a verdict.
+  * @streak: In SAP_OFF, eligible wakeups in a row.
+  * @bad: In SAP_PROBE and SAP_ON, ineligible wakeups in a row.
+  * @tick: Wakeup counter, to do a normal wakeup every explore-th time.
+@@ -120,6 +121,7 @@ struct sap_dir {
+ 	u8 recheck;
+ 	u8 slow;
+ 	u8 warm;
++	u8 aborts;
+ 	u16 streak;
+ 	u16 bad;
+ 	u32 tick;
+@@ -666,6 +668,7 @@ static int seccomp_auto_sync_t_gap_ns __read_mostly = 50000;
+ static int seccomp_auto_sync_k_slow __read_mostly = 1;
+ static int seccomp_auto_sync_warmup __read_mostly;
+ static int seccomp_auto_sync_reply_round __read_mostly = 1;
++static int seccomp_auto_sync_probe_aborts __read_mostly = 3;
+ 
+ #ifdef CONFIG_SECCOMP_FILTER
+ /* Timestamps feed both the trace events and the auto-sync policy. */
+@@ -738,8 +741,10 @@ static void sap_enter(struct sap_dir *d, enum sap_state state)
+ 		d->recheck = 0;
+ 		d->slow = 0;
+ 		d->backoff = 0;
++		d->aborts = 0;
+ 		break;
+ 	case SAP_BACKOFF:
++		d->aborts = 0;
+ 		len = d->backoff ?: READ_ONCE(seccomp_auto_sync_backoff);
+ 		max = READ_ONCE(seccomp_auto_sync_backoff_max);
+ 		len = min(len, max);
+@@ -749,6 +754,22 @@ static void sap_enter(struct sap_dir *d, enum sap_state state)
+ 	}
+ }
+ 
++/*
++ * A SAP_PROBE that keeps falling back to SAP_OFF never gets to compare,
++ * yet each of its current-CPU wakeups may move the other side here, and
++ * normal wakeups then tend to keep it here. After probe_aborts of them in
++ * a row, back off as if the probe had found current-CPU wakeups slower.
++ * Called when leaving SAP_PROBE or SAP_ON for too many ineligible wakeups.
++ */
++static bool sap_probe_aborted(struct sap_dir *d)
++{
++	u32 limit = READ_ONCE(seccomp_auto_sync_probe_aborts);
++
++	if (d->state != SAP_PROBE || !limit)
++		return false;
++	return ++d->aborts >= limit;
++}
++
+ /*
+  * Called with notify_lock held right before a wakeup in direction @d.
+  * Returns whether to wake the other side on the current CPU.
+@@ -768,7 +789,7 @@ static bool sap_decide(struct sap_dir *d, bool eligible)
+ 	case SAP_ON:
+ 		d->bad = eligible ? 0 : d->bad + 1;
+ 		if (d->bad >= READ_ONCE(seccomp_auto_sync_m_off)) {
+-			sap_enter(d, SAP_OFF);
++			sap_enter(d, sap_probe_aborted(d) ? SAP_BACKOFF : SAP_OFF);
+ 		} else if (d->state == SAP_PROBE &&
+ 			   d->st[1].n >= READ_ONCE(seccomp_auto_sync_probe)) {
+ 			sap_enter(d, sap_faster(d) ? SAP_ON : SAP_BACKOFF);
+@@ -3258,6 +3279,15 @@ static const struct ctl_table seccomp_sysctl_table[] = {
+ 		.extra1		= SYSCTL_ZERO,
+ 		.extra2		= SYSCTL_ONE_HUNDRED,
+ 	},
++	{
++		.procname	= "auto_sync_probe_aborts",
++		.data		= &seccomp_auto_sync_probe_aborts,
++		.maxlen		= sizeof(int),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= SYSCTL_ZERO,
++		.extra2		= SYSCTL_ONE_HUNDRED,
++	},
+ 	{
+ 		.procname	= "auto_sync_reply_round",
+ 		.data		= &seccomp_auto_sync_reply_round,
+-- 
+2.25.1
+
