@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="NanumGothic, 'Noto Sans CJK KR', 'Apple SD Gothic Neo', sans-serif"><defs><marker id="ah-9a9a9a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a9a9a"/></marker><marker id="ah-f47230" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f47230"/></marker><marker id="ah-191919" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#191919"/></marker><marker id="ah-858585" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#858585"/></marker><marker id="ah-257de0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257de0"/></marker><pattern id="hatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="#ececec"/><line x1="0" y1="0" x2="0" y2="12" stroke="#d2d2d2" stroke-width="4"/></pattern></defs><rect width="1600" height="900" fill="white"/><text x="60" y="78" font-size="44" fill="#191919" font-weight="700" text-anchor="start"><tspan x="60" dy="0.0">알림 왕복과 방향 ①②</tspan></text>
+<text x="60" y="122" font-size="24" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">작업자가 요청 → 감독이 처리·응답 → 작업자가 이어서 실행. 깨우기는 두 번 일어난다</tspan></text>
+<text x="60" y="190" font-size="28" fill="#191919" font-weight="700" text-anchor="start"><tspan x="60" dy="0.0">일반 깨우기 (B0): 서로 다른 CPU를 깨운다</tspan></text>
+<text x="1540" y="190" font-size="26" fill="#191919" font-weight="700" text-anchor="end"><tspan x="1540" dy="0.0">왕복 25.8 µs</tspan></text>
+<text x="60" y="272" font-size="24" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">CPU A</tspan></text>
+<path d="M230,315 L1540,315" fill="none" stroke="#e0e0e0" stroke-width="2" stroke-linejoin="round"/>
+<text x="60" y="382" font-size="24" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">CPU B</tspan></text>
+<path d="M230,425 L1540,425" fill="none" stroke="#e0e0e0" stroke-width="2" stroke-linejoin="round"/>
+<rect x="230" y="238" width="220" height="66" rx="14" fill="#e4eefb" stroke="#257de0" stroke-width="2"/>
+<text x="340.0" y="278.7" font-size="22" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="340.0" dy="0.0">작업자 실행</tspan></text>
+<text x="455" y="232" font-size="19" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="455" dy="0.0">요청</tspan></text>
+<rect x="450" y="360" width="300" height="42" rx="8" fill="url(#hatch)" stroke="#858585" stroke-width="2"/>
+<text x="600.0" y="390" font-size="21" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="600.0" dy="0.0">① 감독 깨움 (다른 CPU)</tspan></text>
+<path d="M450,304 L450,360" fill="none" stroke="#858585" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-858585)"/>
+<rect x="750" y="348" width="220" height="66" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="860.0" y="388.7" font-size="22" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="860.0" dy="0.0">감독 처리</tspan></text>
+<text x="975" y="342" font-size="19" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="975" dy="0.0">응답</tspan></text>
+<rect x="970" y="250" width="300" height="42" rx="8" fill="url(#hatch)" stroke="#858585" stroke-width="2"/>
+<text x="1120.0" y="280" font-size="21" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="1120.0" dy="0.0">② 작업자 깨움 (다른 CPU)</tspan></text>
+<path d="M970,348 L970,292" fill="none" stroke="#858585" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-858585)"/>
+<rect x="1270" y="238" width="220" height="66" rx="14" fill="#e4eefb" stroke="#257de0" stroke-width="2"/>
+<text x="1380.0" y="278.7" font-size="22" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="1380.0" dy="0.0">작업자 실행</tspan></text>
+<text x="60" y="530" font-size="28" fill="#191919" font-weight="700" text-anchor="start"><tspan x="60" dy="0.0">직통 (B1, 또는 C가 고를 때): 한 CPU에서 이어서 처리</tspan></text>
+<text x="1540" y="530" font-size="26" fill="#191919" font-weight="700" text-anchor="end"><tspan x="1540" dy="0.0">왕복 1.1 µs</tspan></text>
+<text x="60" y="612" font-size="24" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">CPU A</tspan></text>
+<path d="M230,655 L1540,655" fill="none" stroke="#e0e0e0" stroke-width="2" stroke-linejoin="round"/>
+<text x="60" y="722" font-size="24" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">CPU B</tspan></text>
+<path d="M230,765 L1540,765" fill="none" stroke="#e0e0e0" stroke-width="2" stroke-linejoin="round"/>
+<rect x="230" y="578" width="220" height="66" rx="14" fill="#e4eefb" stroke="#257de0" stroke-width="2"/>
+<text x="340.0" y="618.7" font-size="22" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="340.0" dy="0.0">작업자 실행</tspan></text>
+<rect x="450" y="590" width="80" height="42" rx="8" fill="#fde6d9" stroke="#f47230" stroke-width="2"/>
+<text x="490.0" y="620" font-size="21" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="490.0" dy="0.0">①</tspan></text>
+<rect x="530" y="578" width="220" height="66" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="640.0" y="618.7" font-size="22" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="640.0" dy="0.0">감독 처리</tspan></text>
+<rect x="750" y="590" width="80" height="42" rx="8" fill="#fde6d9" stroke="#f47230" stroke-width="2"/>
+<text x="790.0" y="620" font-size="21" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="790.0" dy="0.0">②</tspan></text>
+<rect x="830" y="578" width="220" height="66" rx="14" fill="#e4eefb" stroke="#257de0" stroke-width="2"/>
+<text x="940.0" y="618.7" font-size="22" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="940.0" dy="0.0">작업자 실행</tspan></text>
+<text x="1060" y="620" font-size="22" fill="#f47230" font-weight="700" text-anchor="start"><tspan x="1060" dy="0.0">← 깨우기 간격이 짧다</tspan></text>
+<text x="530" y="728" font-size="22" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="530" dy="0.0">(쓰지 않음)</tspan></text>
+<text x="60" y="865" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">왕복 시간: 작업자 1명, 고정 없음, 10회 중앙값 (results/2026-12-05_final-conc-w1, C 기준 1.09 µs). 가로 길이는 개념용이며 실제 비율이 아니다.</tspan></text></svg>

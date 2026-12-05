@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="NanumGothic, 'Noto Sans CJK KR', 'Apple SD Gothic Neo', sans-serif"><defs><marker id="ah-9a9a9a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a9a9a"/></marker><marker id="ah-f47230" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f47230"/></marker><marker id="ah-191919" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#191919"/></marker><marker id="ah-858585" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#858585"/></marker><marker id="ah-257de0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257de0"/></marker><pattern id="hatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="#ececec"/><line x1="0" y1="0" x2="0" y2="12" stroke="#d2d2d2" stroke-width="4"/></pattern></defs><rect width="1600" height="900" fill="white"/><text x="60" y="78" font-size="44" fill="#191919" font-weight="700" text-anchor="start"><tspan x="60" dy="0.0">seccomp의 두 검사 경로</tspan></text>
+<text x="60" y="122" font-size="24" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">시스템 호출마다 커널의 BPF 필터가 결과를 정한다. 우리가 고친 곳은 주황</tspan></text>
+<rect x="50" y="400" width="250" height="130" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="175.0" y="456.0" font-size="30" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="175.0" dy="0.0">프로그램</tspan><tspan x="175.0" dy="39.0">(작업자)</tspan></text>
+<rect x="385" y="170" width="755" height="680" rx="20" fill="#fafafa" stroke="#9a9a9a" stroke-width="2" stroke-dasharray="10 8"/>
+<text x="410" y="215" font-size="30" fill="#5c5c5c" font-weight="700" text-anchor="start"><tspan x="410" dy="0.0">커널</tspan></text>
+<rect x="430" y="400" width="250" height="130" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="555.0" y="456.0" font-size="30" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="555.0" dy="0.0">seccomp</tspan><tspan x="555.0" dy="39.0">BPF 필터</tspan></text>
+<path d="M300,465 L422,465" fill="none" stroke="#191919" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<text x="300" y="440" font-size="19" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="300" dy="0.0">시스템 호출</tspan></text>
+<rect x="790" y="230" width="330" height="110" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="955.0" y="294.1" font-size="26" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="955.0" dy="0.0">허용 → 그대로 실행</tspan></text>
+<rect x="790" y="410" width="330" height="110" rx="14" fill="#fde6d9" stroke="#f47230" stroke-width="3"/>
+<text x="955.0" y="474.1" font-size="26" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="955.0" dy="0.0">거부 → 에러 반환</tspan></text>
+<rect x="790" y="610" width="330" height="150" rx="14" fill="#fde6d9" stroke="#f47230" stroke-width="3"/>
+<text x="955.0" y="677.8" font-size="24" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="955.0" dy="0.0">알림 → 작업자는 멈추고</tspan><tspan x="955.0" dy="31.2">감독 프로그램에 전달</tspan></text>
+<path d="M680,465 L730,465 L730,285 L782,285" fill="none" stroke="#858585" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-858585)"/>
+<path d="M680,465 L730,465 L730,465 L782,465" fill="none" stroke="#858585" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-858585)"/>
+<path d="M680,465 L730,465 L730,685 L782,685" fill="none" stroke="#858585" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-858585)"/>
+<rect x="805" y="365" width="217" height="38" rx="19.0" fill="#f47230"/>
+<text x="913.38" y="389" font-size="22" fill="white" font-weight="700" text-anchor="middle"><tspan x="913.38" dy="0.0">개선 1: 거부 캐시</tspan></text>
+<rect x="805" y="565" width="217" height="38" rx="19.0" fill="#f47230"/>
+<text x="913.38" y="589" font-size="22" fill="white" font-weight="700" text-anchor="middle"><tspan x="913.38" dy="0.0">개선 2: 자동 직통</tspan></text>
+<rect x="1240" y="590" width="320" height="200" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="1400.0" y="651.6" font-size="24" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="1400.0" dy="0.0">감독 프로그램</tspan><tspan x="1400.0" dy="31.2">(커널 밖 별도 프로세스,</tspan><tspan x="1400.0" dy="31.2">예: syd)</tspan><tspan x="1400.0" dy="31.2">판단해서 응답</tspan></text>
+<path d="M1120,660 L1232,660" fill="none" stroke="#191919" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<text x="1186" y="645" font-size="19" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1186" dy="0.0">알림</tspan></text>
+<path d="M1240,720 L1128,720" fill="none" stroke="#191919" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<text x="1190" y="752" font-size="19" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1190" dy="0.0">응답</tspan></text>
+<text x="1240" y="830" font-size="19" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="1240" dy="0.0">응답을 받으면 작업자가 다시 깨어난다</tspan></text></svg>

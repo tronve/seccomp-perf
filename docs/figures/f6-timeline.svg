@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="NanumGothic, 'Noto Sans CJK KR', 'Apple SD Gothic Neo', sans-serif"><defs><marker id="ah-9a9a9a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a9a9a"/></marker><marker id="ah-f47230" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f47230"/></marker><marker id="ah-191919" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#191919"/></marker><marker id="ah-858585" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#858585"/></marker><marker id="ah-257de0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257de0"/></marker><pattern id="hatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="#ececec"/><line x1="0" y1="0" x2="0" y2="12" stroke="#d2d2d2" stroke-width="4"/></pattern></defs><rect width="1600" height="900" fill="white"/><text x="60" y="78" font-size="44" fill="#191919" font-weight="700" text-anchor="start"><tspan x="60" dy="0.0">패치 타임라인: 측정이 막힌 점 → 고친 것</tspan></text>
+<text x="60" y="122" font-size="24" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">patches/auto-sync 0001~0010. 회색은 시도했다가 채택하지 않은 실험</tspan></text>
+<path d="M110,400 L1510,400" fill="none" stroke="#191919" stroke-width="4" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<circle cx="150.0" cy="400" r="15" fill="#f47230" stroke="white" stroke-width="4"/>
+<path d="M150.0,382 L150.0,350" fill="none" stroke="#cfcfcf" stroke-width="2" stroke-linejoin="round"/>
+<text x="150.0" y="205" font-size="26" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="150.0" dy="0.0">0001</tspan></text>
+<text x="150.0" y="231" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="150.0" dy="0.0">임대철</tspan></text>
+<text x="150.0" y="267" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="150.0" dy="0.0">어디서 느린지 안 보임</tspan></text>
+<text x="150.0" y="293" font-size="18" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="150.0" dy="0.0">→ 다섯 시점 시각과 추적</tspan></text>
+<circle cx="288.8888888888889" cy="400" r="15" fill="#f47230" stroke="white" stroke-width="4"/>
+<path d="M288.8888888888889,418 L288.8888888888889,450" fill="none" stroke="#cfcfcf" stroke-width="2" stroke-linejoin="round"/>
+<text x="288.8888888888889" y="480" font-size="26" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="288.8888888888889" dy="0.0">0002</tspan></text>
+<text x="288.8888888888889" y="506" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="288.8888888888889" dy="0.0">이준원</tspan></text>
+<text x="288.8888888888889" y="542" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="288.8888888888889" dy="0.0">플래그를 켜야만 직통</tspan></text>
+<text x="288.8888888888889" y="568" font-size="18" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="288.8888888888889" dy="0.0">→ 커널이 스스로 고름 (방향 ①)</tspan></text>
+<circle cx="427.77777777777777" cy="400" r="15" fill="#f47230" stroke="white" stroke-width="4"/>
+<path d="M427.77777777777777,382 L427.77777777777777,350" fill="none" stroke="#cfcfcf" stroke-width="2" stroke-linejoin="round"/>
+<text x="427.77777777777777" y="205" font-size="26" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="427.77777777777777" dy="0.0">0003</tspan></text>
+<text x="427.77777777777777" y="231" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="427.77777777777777" dy="0.0">임대철</tspan></text>
+<text x="427.77777777777777" y="267" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="427.77777777777777" dy="0.0">응답 쪽은 그대로</tspan></text>
+<text x="427.77777777777777" y="293" font-size="18" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="427.77777777777777" dy="0.0">→ 방향 ② 추가</tspan></text>
+<circle cx="566.6666666666666" cy="400" r="15" fill="#f47230" stroke="white" stroke-width="4"/>
+<path d="M566.6666666666666,418 L566.6666666666666,450" fill="none" stroke="#cfcfcf" stroke-width="2" stroke-linejoin="round"/>
+<text x="566.6666666666666" y="480" font-size="26" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="566.6666666666666" dy="0.0">0004</tspan></text>
+<text x="566.6666666666666" y="506" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="566.6666666666666" dy="0.0">이준원</tspan></text>
+<text x="566.6666666666666" y="542" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="566.6666666666666" dy="0.0">바쁜 CPU면 너무 쉽게 꺼짐</tspan></text>
+<text x="566.6666666666666" y="568" font-size="18" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="566.6666666666666" dy="0.0">→ E3 또는 E4, M_OFF 8</tspan></text>
+<circle cx="705.5555555555555" cy="400" r="15" fill="#f47230" stroke="white" stroke-width="4"/>
+<path d="M705.5555555555555,382 L705.5555555555555,350" fill="none" stroke="#cfcfcf" stroke-width="2" stroke-linejoin="round"/>
+<text x="705.5555555555555" y="205" font-size="26" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="705.5555555555555" dy="0.0">0005</tspan></text>
+<text x="705.5555555555555" y="231" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="705.5555555555555" dy="0.0">임대철</tspan></text>
+<text x="705.5555555555555" y="267" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="705.5555555555555" dy="0.0">왜 안 골랐는지 모름</tspan></text>
+<text x="705.5555555555555" y="293" font-size="18" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="705.5555555555555" dy="0.0">→ 추적에 적격·상태</tspan></text>
+<circle cx="844.4444444444445" cy="400" r="15" fill="#f47230" stroke="white" stroke-width="4"/>
+<path d="M844.4444444444445,418 L844.4444444444445,450" fill="none" stroke="#cfcfcf" stroke-width="2" stroke-linejoin="round"/>
+<text x="844.4444444444445" y="480" font-size="26" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="844.4444444444445" dy="0.0">0006</tspan></text>
+<text x="844.4444444444445" y="506" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="844.4444444444445" dy="0.0">임대철</tspan></text>
+<text x="844.4444444444445" y="542" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="844.4444444444445" dy="0.0">감독 CPU 바쁘면 ② 꺼짐</tspan></text>
+<text x="844.4444444444445" y="568" font-size="18" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="844.4444444444445" dy="0.0">→ ② E3 또는 E5</tspan></text>
+<circle cx="983.3333333333333" cy="400" r="15" fill="#f47230" stroke="white" stroke-width="4"/>
+<path d="M983.3333333333333,382 L983.3333333333333,350" fill="none" stroke="#cfcfcf" stroke-width="2" stroke-linejoin="round"/>
+<text x="983.3333333333333" y="205" font-size="26" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="983.3333333333333" dy="0.0">0007</tspan></text>
+<text x="983.3333333333333" y="231" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="983.3333333333333" dy="0.0">임대철</tspan></text>
+<text x="983.3333333333333" y="267" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="983.3333333333333" dy="0.0">어느 조건이 깨졌는지 모름</tspan></text>
+<text x="983.3333333333333" y="293" font-size="18" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="983.3333333333333" dy="0.0">→ 실패 조건 비트</tspan></text>
+<circle cx="1122.2222222222222" cy="400" r="15" fill="#f47230" stroke="white" stroke-width="4"/>
+<path d="M1122.2222222222222,418 L1122.2222222222222,450" fill="none" stroke="#cfcfcf" stroke-width="2" stroke-linejoin="round"/>
+<text x="1122.2222222222222" y="480" font-size="26" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="1122.2222222222222" dy="0.0">0008</tspan></text>
+<text x="1122.2222222222222" y="506" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1122.2222222222222" dy="0.0">이준원</tspan></text>
+<text x="1122.2222222222222" y="542" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1122.2222222222222" dy="0.0">작업자 여럿이면 E2로 꺼짐</tspan></text>
+<text x="1122.2222222222222" y="568" font-size="18" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="1122.2222222222222" dy="0.0">→ E2 = RECV 대기 수,</tspan><tspan x="1122.2222222222222" dy="22.5">② E2 또는 E4</tspan></text>
+<circle cx="1261.111111111111" cy="400" r="15" fill="#f47230" stroke="white" stroke-width="4"/>
+<path d="M1261.111111111111,382 L1261.111111111111,350" fill="none" stroke="#cfcfcf" stroke-width="2" stroke-linejoin="round"/>
+<text x="1261.111111111111" y="205" font-size="26" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="1261.111111111111" dy="0.0">0009</tspan></text>
+<text x="1261.111111111111" y="231" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1261.111111111111" dy="0.0">이준원</tspan></text>
+<text x="1261.111111111111" y="267" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1261.111111111111" dy="0.0">작업자 계산 손해를 못 봄</tspan></text>
+<text x="1261.111111111111" y="293" font-size="18" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="1261.111111111111" dy="0.0">→ 왕복 표본</tspan><tspan x="1261.111111111111" dy="22.5">(응답 → 다음 받음)</tspan></text>
+<circle cx="1400.0" cy="400" r="15" fill="#f47230" stroke="white" stroke-width="4"/>
+<path d="M1400.0,418 L1400.0,450" fill="none" stroke="#cfcfcf" stroke-width="2" stroke-linejoin="round"/>
+<text x="1400.0" y="480" font-size="26" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="1400.0" dy="0.0">0010</tspan></text>
+<text x="1400.0" y="506" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1400.0" dy="0.0">이준원</tspan></text>
+<text x="1400.0" y="542" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1400.0" dy="0.0">히스테리시스·워밍업 역효과</tspan></text>
+<text x="1400.0" y="568" font-size="18" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="1400.0" dy="0.0">→ 최종 기본값</tspan><tspan x="1400.0" dy="22.5">(explore 256)</tspan></text>
+<path d="M1540.0,400 L1540.0,730 L1310,730" fill="none" stroke="#858585" stroke-width="2" stroke-linejoin="round" stroke-dasharray="8 6"/>
+<rect x="770" y="685" width="540" height="90" rx="14" fill="#f7f7f7" stroke="#bdbdbd" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="1040.0" y="724.3" font-size="19" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1040.0" dy="0.0">0011 적응형 확인 간격 (채택 안 함)</tspan><tspan x="1040.0" dy="24.7">이득은 늘지만 진짜 손해를 늦게 알아챔</tspan></text>
+<rect x="190" y="685" width="540" height="90" rx="14" fill="#f7f7f7" stroke="#bdbdbd" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="460.0" y="724.3" font-size="19" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="460.0" dy="0.0">probe-abort (채택 안 함)</tspan><tspan x="460.0" dy="24.7">갈림은 줄지만 평균은 그대로, 이득만 깎임</tspan></text>
+<path d="M770,730 L730,730" fill="none" stroke="#858585" stroke-width="2" stroke-linejoin="round" stroke-dasharray="8 6"/>
+<text x="1528.0" y="650" font-size="17" fill="#5c5c5c" font-weight="400" text-anchor="end"><tspan x="1528.0" dy="0.0">0010 뒤 실험</tspan></text>
+<text x="60" y="870" font-size="18" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">각 줄은 patches/auto-sync/의 커밋 메시지에서 요약. 0011은 브랜치 feat/116-adapt-explore, probe-abort는 feat/125-probe-abort에 기록.</tspan></text></svg>
