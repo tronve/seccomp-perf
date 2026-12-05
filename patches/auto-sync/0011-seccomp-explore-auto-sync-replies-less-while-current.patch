@@ -1,23 +1,23 @@
-From fd0f5fe555050839eac451e166e9d8f7858b0333 Mon Sep 17 00:00:00 2001
+From 7fca5b1b07e6fb65dd6fd0215bebdb31aa06124e Mon Sep 17 00:00:00 2001
 From: Minchan Kwon <tronve@naver.com>
-Date: Fri, 4 Dec 2026 17:38:44 +0000
-Subject: [PATCH] seccomp: explore less while auto-sync current-CPU replies
- clearly win
+Date: Sat, 5 Dec 2026 08:18:11 +0000
+Subject: [PATCH] seccomp: explore auto-sync replies less while current-CPU
+ ones win
 
 With one notifying task, a busy listener CPU and 100us of listener work,
-replies on the current CPU won by 14% (202.6us against 236.2us for
-normal wakeups) but the policy kept only about 45% of that (221.2us)
-with a normal wakeup every 256th time. Each exploring normal wakeup moves
-the task off the listener CPU, and bringing it back costs the replies
-after it. Exploring every 1024th time got that case to 207.6us, but was
-17% slower than normal wakeups with a busy CPU and 30us of listener work
-when posting, being slow to notice a real loss.
+replies on the current CPU won by 14% (202.5us against 236.1us for
+normal wakeups) but the policy kept only about half of that (220.3us)
+with a normal wakeup every 256th time. Each exploring normal wakeup
+moves the task off the listener CPU, and bringing it back costs the
+replies after it. Exploring every 1024th time got that case to 207.8us,
+but in both directions: with a busy CPU and 30us of listener work, 6 of
+10 runs were 16% slower than normal wakeups (3 of 10 at every 256th),
+the post side being slow to notice its loss.
 
-Let one direction explore less only while it clearly wins: in SAP_ON, a
-recheck that finds current-CPU wakeups faster by kappa + 1 deviations
-doubles the interval between exploring normal wakeups, up to the new
-auto_sync_explore_max. Anything less than such a win, and entering any
-state, goes back to auto_sync_explore.
+Let replies explore less while they keep winning: in SAP_ON, each
+recheck that still finds current-CPU wakeups faster doubles the interval
+between exploring normal wakeups, up to the new auto_sync_explore_max.
+Losing a recheck, and entering any state, goes back to auto_sync_explore.
 
 Only replies widen, and only with round-trip samples
 (auto_sync_reply_round): they take in how the task runs where it was
@@ -25,13 +25,17 @@ woken and what it costs to wake the listener next. Samples of the post
 side end when the listener receives and miss how it runs on a busy CPU,
 which is the loss with 30us of listener work.
 
+Requiring a wider win first, current-CPU wakeups faster by kappa + 1
+deviations, hardly ever widened with noisy round trips: 218.4us with up
+to 1024.
+
 auto_sync_explore_max defaults to 0, which never widens.
 ---
- kernel/seccomp.c | 70 ++++++++++++++++++++++++++++++++++++++++--------
- 1 file changed, 59 insertions(+), 11 deletions(-)
+ kernel/seccomp.c | 55 +++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 47 insertions(+), 8 deletions(-)
 
 diff --git a/kernel/seccomp.c b/kernel/seccomp.c
-index dd0fa3b05..47adac27b 100644
+index dd0fa3b05..a7a58eb2e 100644
 --- a/kernel/seccomp.c
 +++ b/kernel/seccomp.c
 @@ -106,6 +106,8 @@ struct sap_stat {
@@ -59,35 +63,16 @@ index dd0fa3b05..47adac27b 100644
  
  #ifdef CONFIG_SECCOMP_FILTER
  /* Timestamps feed both the trace events and the auto-sync policy. */
-@@ -708,23 +712,44 @@ static void sap_observe(struct sap_dir *d, bool sync, u64 x)
- 		d->recheck = 1;
- }
- 
--/* Current-CPU wakeups are faster even allowing for their deviation. */
--static bool sap_faster(const struct sap_dir *d)
-+/* Current-CPU wakeups are faster even allowing for kappa deviations. */
-+static bool sap_faster_by(const struct sap_dir *d, u64 kappa)
- {
- 	const struct sap_stat *g = &d->st[0], *c = &d->st[1];
--	u64 kappa = READ_ONCE(seccomp_auto_sync_kappa);
- 
- 	if (!g->n || !c->n)
- 		return false;
+@@ -719,12 +723,28 @@ static bool sap_faster(const struct sap_dir *d)
  	return c->mu + kappa * c->sigma < g->mu;
  }
  
-+static bool sap_faster(const struct sap_dir *d)
-+{
-+	return sap_faster_by(d, READ_ONCE(seccomp_auto_sync_kappa));
-+}
-+
 +/*
-+ * In SAP_ON, a recheck that finds current-CPU wakeups faster by a wide
-+ * margin halves how often normal wakeups explore, up to explore_max.
-+ * Each exploring normal wakeup moves the other side away and bringing it
-+ * back costs the next wakeups; where current-CPU wakeups clearly win,
-+ * exploring less keeps more of that. Anything less than a wide win goes
-+ * back to exploring every explore-th time.
++ * In SAP_ON, a recheck that still finds current-CPU wakeups faster halves
++ * how often normal wakeups explore, up to explore_max. Each exploring
++ * normal wakeup moves the other side away and bringing it back costs the
++ * next wakeups; while current-CPU wakeups keep winning, exploring less
++ * keeps more of that. Losing a recheck goes back to explore.
 + */
 +static void sap_widen(struct sap_dir *d, u32 explore)
 +{
@@ -107,14 +92,14 @@ index dd0fa3b05..47adac27b 100644
  	switch (state) {
  	case SAP_OFF:
  		d->streak = 0;
-@@ -751,12 +776,16 @@ static void sap_enter(struct sap_dir *d, enum sap_state state)
+@@ -751,12 +771,16 @@ static void sap_enter(struct sap_dir *d, enum sap_state state)
  
  /*
   * Called with notify_lock held right before a wakeup in direction @d.
 - * Returns whether to wake the other side on the current CPU.
 + * Returns whether to wake the other side on the current CPU. @adapt lets
-+ * a wide win make exploring rarer; only samples that take in the whole
-+ * round trip are trusted for that.
++ * winning rechecks make exploring rarer; only samples that take in the
++ * whole round trip are trusted for that.
   */
 -static bool sap_decide(struct sap_dir *d, bool eligible)
 +static bool sap_decide(struct sap_dir *d, bool eligible, bool adapt)
@@ -127,22 +112,17 @@ index dd0fa3b05..47adac27b 100644
  
  	switch (d->state) {
  	case SAP_OFF:
-@@ -777,11 +806,20 @@ static bool sap_decide(struct sap_dir *d, bool eligible)
- 			 * One recheck can catch a burst of slow samples, such
+@@ -778,10 +802,15 @@ static bool sap_decide(struct sap_dir *d, bool eligible)
  			 * as right after the other side was moved back here.
  			 */
-+			u64 kappa = READ_ONCE(seccomp_auto_sync_kappa);
-+
  			d->recheck = 0;
 -			if (sap_faster(d))
-+			if (adapt && sap_faster_by(d, kappa + 1)) {
-+				d->slow = 0;
-+				sap_widen(d, explore);
-+			} else if (sap_faster_by(d, kappa)) {
++			if (sap_faster(d)) {
  				d->slow = 0;
 -			else if (++d->slow >= READ_ONCE(seccomp_auto_sync_k_slow))
 -				sap_enter(d, SAP_BACKOFF);
-+				d->shift = 0;
++				if (adapt)
++					sap_widen(d, explore);
 +			} else {
 +				d->shift = 0;
 +				if (++d->slow >= READ_ONCE(seccomp_auto_sync_k_slow))
@@ -151,7 +131,7 @@ index dd0fa3b05..47adac27b 100644
  		}
  		/*
  		 * An exploring normal wakeup may move the other side away,
-@@ -1742,7 +1780,7 @@ static int seccomp_do_user_notification(int this_syscall,
+@@ -1742,7 +1771,7 @@ static int seccomp_do_user_notification(int this_syscall,
  
  		n.elig[SAP_DIR_POST] = sap_eligible_post(fails);
  		sync = sap_decide(&match->notif->dir[SAP_DIR_POST],
@@ -160,7 +140,7 @@ index dd0fa3b05..47adac27b 100644
  		n.sync[SAP_DIR_POST] = sync;
  		n.sap_trace[SAP_DIR_POST] =
  			sap_trace_bits(&match->notif->dir[SAP_DIR_POST],
-@@ -2313,7 +2351,8 @@ static long seccomp_notify_send(struct seccomp_filter *filter,
+@@ -2313,7 +2342,8 @@ static long seccomp_notify_send(struct seccomp_filter *filter,
  
  		knotif->elig[SAP_DIR_REPLY] = sap_eligible_reply(fails);
  		sync = sap_decide(&filter->notif->dir[SAP_DIR_REPLY],
@@ -170,7 +150,7 @@ index dd0fa3b05..47adac27b 100644
  		knotif->sync[SAP_DIR_REPLY] = sync;
  		knotif->sap_trace[SAP_DIR_REPLY] =
  			sap_trace_bits(&filter->notif->dir[SAP_DIR_REPLY],
-@@ -3258,6 +3297,15 @@ static const struct ctl_table seccomp_sysctl_table[] = {
+@@ -3258,6 +3288,15 @@ static const struct ctl_table seccomp_sysctl_table[] = {
  		.extra1		= SYSCTL_ZERO,
  		.extra2		= SYSCTL_ONE_HUNDRED,
  	},
