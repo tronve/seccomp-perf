@@ -1,4 +1,4 @@
-From 9d84edcea363a8b719d3e252e48cf0216275cf4d Mon Sep 17 00:00:00 2001
+From bdd4562f763a4becf6e6dec89a16f7f7d8177f4d Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?=EC=9D=B4=EC=A4=80=EC=9B=90?= <jwlee@seccomp-618>
 Date: Sat, 5 Dec 2026 02:36:52 +0900
 Subject: [PATCH] seccomp: default auto-sync to round trips alone, explore
@@ -9,20 +9,26 @@ samples paid off. With one notifying task doing 100us of work between
 system calls next to a busy listener CPU, they cut the loss against
 normal wakeups from 11% to 2% (129.9us against 127.4us). Leaving SAP_ON
 only after 4 slow rechecks and leaving out the first 4 current-CPU
-samples instead grew it to 22% (155.4us), and to 23% with all three on:
-round-trip samples are noisy, a probe now and then finds current-CPU
-wakeups faster by chance, and both changes kept the policy in SAP_ON
-longer after that. Turn them off by default, auto_sync_k_slow = 1 and
+samples instead grew it to 22% (155.4us), and to 23% with all three on.
+Why is not settled. The 22% used the time until the task runs, which
+does not show the loss at all, so the two only made the policy leave
+SAP_ON less often. With round trips, 4 rechecks 64 wakeups apart keep
+SAP_ON about as long as one recheck every 256th wakeup does below, so
+what is left is leaving out the samples right after the task was moved
+back, which show the loss best, or rechecking in a row. The two were not
+measured apart. Turn them off by default, auto_sync_k_slow = 1 and
 auto_sync_warmup = 0, and keep them as options.
 
 With round-trip samples alone, exploring with a normal wakeup every
-256th time instead of every 64th was as good or better in all five cases
-measured. With one notifying task, a busy listener CPU and 100us of
-listener work it got 221.2us against 235.4us (normal wakeups 236.2us,
-current-CPU wakeups 202.6us), and stayed within 3% of normal wakeups
-where current-CPU wakeups lose. Every 1024th time got that case to
-207.6us but was 17% slower than normal wakeups with a busy CPU and 30us
-of listener work, being slow to notice a real loss.
+256th time instead of every 64th was as good or better in median in the
+four cases measured whose runs did not split between two outcomes. With
+one notifying task, a busy listener CPU and 100us of listener work it
+got 221.2us against 235.4us (normal wakeups 236.2us, current-CPU wakeups
+202.6us), and its medians stayed within 3% of normal wakeups where
+current-CPU wakeups lose, though one run of 10 with 4 tasks was 19%
+slower. Every 1024th time got that case to 207.6us but was 17% slower
+than normal wakeups with a busy CPU and 30us of listener work, being
+slow to notice a real loss.
 ---
  kernel/seccomp.c | 6 +++---
  1 file changed, 3 insertions(+), 3 deletions(-)
