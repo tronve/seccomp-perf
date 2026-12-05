@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="NanumGothic, 'Noto Sans CJK KR', 'Apple SD Gothic Neo', sans-serif"><defs><marker id="ah-9a9a9a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a9a9a"/></marker><marker id="ah-f47230" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f47230"/></marker><marker id="ah-191919" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#191919"/></marker><marker id="ah-858585" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#858585"/></marker><marker id="ah-257de0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257de0"/></marker><pattern id="hatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="#ececec"/><line x1="0" y1="0" x2="0" y2="12" stroke="#d2d2d2" stroke-width="4"/></pattern></defs><rect width="1600" height="900" fill="white"/><text x="60" y="78" font-size="44" fill="#191919" font-weight="700" text-anchor="start"><tspan x="60" dy="0.0">거부 캐시 동작</tspan></text>
+<text x="60" y="122" font-size="24" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">결과가 시스템 호출 번호만으로 정해지면, 필터를 돌리지 않고 표에서 바로 답한다</tspan></text>
+<text x="60" y="200" font-size="28" fill="#191919" font-weight="700" text-anchor="start"><tspan x="60" dy="0.0">① 필터를 붙일 때 (한 번만)</tspan></text>
+<rect x="60" y="230" width="230" height="110" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="175.0" y="294.1" font-size="26" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="175.0" dy="0.0">필터</tspan></text>
+<rect x="360" y="230" width="360" height="110" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="540.0" y="277.79999999999995" font-size="24" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="540.0" dy="0.0">번호마다 필터를</tspan><tspan x="540.0" dy="31.2">흉내 실행</tspan></text>
+<rect x="790" y="230" width="320" height="110" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="950.0" y="277.79999999999995" font-size="24" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="950.0" dy="0.0">번호만으로</tspan><tspan x="950.0" dy="31.2">결과가 정해지나?</tspan></text>
+<path d="M290,285 L352,285" fill="none" stroke="#191919" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<path d="M720,285 L782,285" fill="none" stroke="#191919" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<rect x="1210" y="175" width="330" height="70" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="1375.0" y="217.7" font-size="22" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="1375.0" dy="0.0">허용이면 → 허용 표</tspan></text>
+<rect x="1210" y="255" width="330" height="70" rx="14" fill="#fde6d9" stroke="#f47230" stroke-width="3"/>
+<text x="1375.0" y="297.7" font-size="22" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="1375.0" dy="0.0">거부면 → 거부 표 (추가)</tspan></text>
+<rect x="1210" y="335" width="330" height="70" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="1375.0" y="377.0" font-size="20" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="1375.0" dy="0.0">인자에 따라 다르면 → 안 적음</tspan></text>
+<path d="M1110,285 L1160,285 L1160,210 L1202,210" fill="none" stroke="#858585" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-858585)"/>
+<path d="M1110,285 L1160,285 L1160,290 L1202,290" fill="none" stroke="#858585" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-858585)"/>
+<path d="M1110,285 L1160,285 L1160,370 L1202,370" fill="none" stroke="#858585" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-858585)"/>
+<text x="1375" y="160" font-size="19" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1375" dy="0.0">현재 리눅스에는 허용 표만 있다</tspan></text>
+<text x="60" y="495" font-size="28" fill="#191919" font-weight="700" text-anchor="start"><tspan x="60" dy="0.0">② 시스템 호출마다</tspan></text>
+<rect x="60" y="535" width="230" height="110" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="175.0" y="582.8" font-size="24" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="175.0" dy="0.0">시스템 호출</tspan><tspan x="175.0" dy="31.2">번호</tspan></text>
+<rect x="360" y="535" width="280" height="110" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="500.0" y="582.8" font-size="24" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="500.0" dy="0.0">허용 표에</tspan><tspan x="500.0" dy="31.2">있나?</tspan></text>
+<rect x="760" y="535" width="280" height="110" rx="14" fill="#fde6d9" stroke="#f47230" stroke-width="3"/>
+<text x="900.0" y="582.8" font-size="24" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="900.0" dy="0.0">거부 표에</tspan><tspan x="900.0" dy="31.2">있나?</tspan></text>
+<rect x="1160" y="535" width="380" height="110" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="1350.0" y="598.4" font-size="24" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="1350.0" dy="0.0">필터 전체 실행 (원래대로)</tspan></text>
+<path d="M290,590 L352,590" fill="none" stroke="#191919" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<path d="M640,590 L752,590" fill="none" stroke="#191919" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<text x="696" y="575" font-size="20" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="696" dy="0.0">없음</tspan></text>
+<path d="M1040,590 L1152,590" fill="none" stroke="#191919" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<text x="1096" y="575" font-size="20" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1096" dy="0.0">없음</tspan></text>
+<rect x="360" y="715" width="280" height="90" rx="14" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="500.0" y="753.4000000000001" font-size="22" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="500.0" dy="0.0">허용</tspan><tspan x="500.0" dy="28.6">(필터 안 돌림)</tspan></text>
+<rect x="760" y="715" width="280" height="90" rx="14" fill="#fde6d9" stroke="#f47230" stroke-width="3"/>
+<text x="900.0" y="753.4000000000001" font-size="22" fill="#191919" font-weight="400" text-anchor="middle"><tspan x="900.0" dy="0.0">거부 반환</tspan><tspan x="900.0" dy="28.6">(필터 안 돌림)</tspan></text>
+<path d="M500,645 L500,707" fill="none" stroke="#191919" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<text x="515" y="685" font-size="20" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="515" dy="0.0">있음</tspan></text>
+<path d="M900,645 L900,707" fill="none" stroke="#f47230" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-f47230)"/>
+<text x="915" y="685" font-size="20" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="915" dy="0.0">있음</tspan></text>
+<text x="60" y="865" font-size="22" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">필터는 붙인 뒤 바뀌지 않으므로 표를 다시 만들 필요가 없다.</tspan></text></svg>

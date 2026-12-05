@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="NanumGothic, 'Noto Sans CJK KR', 'Apple SD Gothic Neo', sans-serif"><defs><marker id="ah-9a9a9a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a9a9a"/></marker><marker id="ah-f47230" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f47230"/></marker><marker id="ah-191919" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#191919"/></marker><marker id="ah-858585" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#858585"/></marker><marker id="ah-257de0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257de0"/></marker><pattern id="hatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="#ececec"/><line x1="0" y1="0" x2="0" y2="12" stroke="#d2d2d2" stroke-width="4"/></pattern></defs><rect width="1600" height="900" fill="white"/><text x="60" y="78" font-size="44" fill="#191919" font-weight="700" text-anchor="start"><tspan x="60" dy="0.0">상태 기계: 직통이 실제로 빠른지 재 보고 고른다</tspan></text>
+<text x="60" y="122" font-size="24" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">방향 ①과 ② 각각 따로 돈다. 직통 표본과 일반 표본의 평균을 비교한다</tspan></text>
+<rect x="100" y="360" width="320" height="150" rx="20" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="260.0" y="415" font-size="32" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="260.0" dy="0.0">OFF</tspan></text>
+<text x="260.0" y="458" font-size="22" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="260.0" dy="0.0">일반 깨우기만</tspan></text>
+<rect x="610" y="200" width="320" height="150" rx="20" fill="#fde6d9" stroke="#f47230" stroke-width="3"/>
+<text x="770.0" y="255" font-size="32" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="770.0" dy="0.0">PROBE</tspan></text>
+<text x="770.0" y="298" font-size="22" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="770.0" dy="0.0">적격이면 직통,</tspan><tspan x="770.0" dy="28.6">직통 표본 16개 모음</tspan></text>
+<rect x="1100" y="360" width="320" height="150" rx="20" fill="#fde6d9" stroke="#f47230" stroke-width="3"/>
+<text x="1260.0" y="415" font-size="32" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="1260.0" dy="0.0">ON</tspan></text>
+<text x="1260.0" y="458" font-size="22" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="1260.0" dy="0.0">적격이면 직통</tspan></text>
+<rect x="610" y="570" width="320" height="150" rx="20" fill="#f2f2f2" stroke="#858585" stroke-width="2"/>
+<text x="770.0" y="625" font-size="32" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="770.0" dy="0.0">BACKOFF</tspan></text>
+<text x="770.0" y="668" font-size="22" fill="#5c5c5c" font-weight="400" text-anchor="middle"><tspan x="770.0" dy="0.0">일반 깨우기로 쉼</tspan></text>
+<path d="M260.0,356 C260.0,275.0 380.0,275.0 602,275.0" fill="none" stroke="#191919" stroke-width="3" marker-end="url(#ah-191919)"/>
+<text x="250.0" y="255.0" font-size="22" fill="#191919" font-weight="700" text-anchor="start"><tspan x="250.0" dy="0.0">적격 8번 연속</tspan></text>
+<path d="M934,275.0 C1140.0,275.0 1260.0,275.0 1260.0,352" fill="none" stroke="#f47230" stroke-width="3" marker-end="url(#ah-f47230)"/>
+<text x="960" y="255.0" font-size="22" fill="#191919" font-weight="700" text-anchor="start"><tspan x="960" dy="0.0">16개 모이면 비교: 직통이 빠름</tspan></text>
+<path d="M770.0,354 L770.0,562" fill="none" stroke="#191919" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah-191919)"/>
+<text x="785.0" y="500.0" font-size="22" fill="#191919" font-weight="700" text-anchor="start"><tspan x="785.0" dy="0.0">직통이 안 빠름</tspan></text>
+<path d="M1260.0,514 C1260.0,645.0 1140.0,645.0 938,645.0" fill="none" stroke="#191919" stroke-width="3" marker-end="url(#ah-191919)"/>
+<text x="1200.0" y="695.0" font-size="22" fill="#191919" font-weight="700" text-anchor="middle"><tspan x="1200.0" dy="0.0">재확인에서 안 빠름</tspan></text>
+<path d="M1360,358 C1380,250 1510,320 1424,390" fill="none" stroke="#f47230" stroke-width="3" marker-end="url(#ah-f47230)"/>
+<text x="1438" y="445" font-size="20" fill="#191919" font-weight="400" text-anchor="start"><tspan x="1438" dy="0.0">256번에 한 번</tspan><tspan x="1438" dy="26.0">일반 깨우기로</tspan><tspan x="1438" dy="26.0">재확인</tspan></text>
+<path d="M606,645.0 C380.0,645.0 260.0,645.0 260.0,518" fill="none" stroke="#191919" stroke-width="3" marker-end="url(#ah-191919)"/>
+<text x="210.0" y="705.0" font-size="20" fill="#191919" font-weight="400" text-anchor="start"><tspan x="210.0" dy="0.0">쉬는 기간 끝</tspan><tspan x="210.0" dy="26.0">(64 → 128 → … → 4096번, 두 배씩)</tspan></text>
+<path d="M610,325 L428,405.0" fill="none" stroke="#858585" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#ah-858585)" stroke-dasharray="9 7"/>
+<path d="M1100,460.0 L428,460.0" fill="none" stroke="#858585" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#ah-858585)" stroke-dasharray="9 7"/>
+<text x="450" y="497.0" font-size="20" fill="#5c5c5c" font-weight="700" text-anchor="start"><tspan x="450" dy="0.0">부적격 8번 연속</tspan></text>
+<text x="60" y="830" font-size="19" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">점선: PROBE·ON에서 적격 아닌 깨우기가 8번 연속이면 OFF로. 일반 표본은 OFF·BACKOFF·탐색 때 모은다.</tspan></text>
+<text x="60" y="870" font-size="21" fill="#5c5c5c" font-weight="400" text-anchor="start"><tspan x="60" dy="0.0">0010 기본값:  reply_round 1  ·  k_slow 1  ·  warmup 0  ·  explore 256      (n_on 8 · probe 16 · m_off 8)</tspan></text></svg>
