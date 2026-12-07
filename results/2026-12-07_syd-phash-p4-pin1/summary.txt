@@ -1,0 +1,4 @@
+condition  metric                      n         mean       median          min          max
+B0         elapsed_ms                 10     3970.515     3494.164     3205.418     6555.754
+B1         elapsed_ms                 10     5561.877     5750.922     4201.734     7147.333
+C          elapsed_ms                 10     4283.561     4107.671     3425.063     5886.063

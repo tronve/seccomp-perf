@@ -3,11 +3,16 @@
 # syd는 기본으로 직통 플래그(trace/sync_seccomp)를 켠다. 여기서는 기본을 끄고
 # --sync-mode가 붙을 때만 켜서, bench/conds/notify.conds의 B0/B1/C를 그대로 쓴다.
 #
-# 사용법: bench/syd_bench.sh [--work tar|find|true] [--hogs N] [--sync-mode]
+# 사용법: bench/syd_bench.sh [--work tar|find|phash|true] [--par N] [--hogs N]
+#                            [--pin-supervisor CPU] [--sync-mode]
 #   --work tar   커널 소스 kernel/, fs/를 tar로 묶어 파이프로 넘긴다 (파일 내용 읽기 위주, 기본)
 #          find  커널 소스 kernel/, fs/, net/에서 1KiB 넘는 파일 수를 센다 (stat 위주)
+#          phash 커널 소스의 .c/.h 파일을 sha256sum 프로세스 N개가 동시에 해시한다
+#                (작업자 여럿이 동시에 알림을 보내고 호출 사이에 계산이 있는 작업)
 #          true  아무 일도 안 한다 (syd 시작 비용만)
+#   --par N      phash의 동시 작업 수 (기본 4)
 #   --hogs N     측정하는 동안 CPU를 계속 쓰는 프로세스 N개를 CPU 고정 없이 띄운다 (기본 0)
+#   --pin-supervisor CPU  syd(감독)의 스레드만 CPU 하나에 고정한다. 작업 프로세스는 고정하지 않는다.
 #   SYD=경로     syd 실행 파일 (기본: ~/syd-bin/syd-3.48.7-aarch64-unknown-linux-gnueabi/bin/syd)
 #   KSRC=경로    커널 소스 (기본: ~/proj/linux-6.18)
 #
@@ -24,12 +29,14 @@ SYD=${SYD:-$HOME/syd-bin/syd-3.48.7-aarch64-unknown-linux-gnueabi/bin/syd}
 KSRC=${KSRC:-$HOME/proj/linux-6.18}
 WORK=tar
 HOGS=0
+PAR=4
+PIN=
 SYNC=0
 PIDS=()
 
 usage()
 {
-	sed -n '6,12p' "$0" >&2
+	sed -n '6,18p' "$0" >&2
 	exit 2
 }
 
@@ -45,6 +52,16 @@ while (($#)); do
 		HOGS=$2
 		shift 2
 		;;
+	--par)
+		(($# >= 2)) || usage
+		PAR=$2
+		shift 2
+		;;
+	--pin-supervisor)
+		(($# >= 2)) || usage
+		PIN=$2
+		shift 2
+		;;
 	--sync-mode)
 		SYNC=1
 		shift
@@ -58,10 +75,13 @@ done
 case "$WORK" in
 tar)	W="tar -C $KSRC -cf - kernel fs | wc -c" ;;
 find)	W="find $KSRC/kernel $KSRC/fs $KSRC/net -type f -size +1k | wc -l" ;;
+phash)	W="find $KSRC -name '*.[ch]' -print0 | xargs -0 -P$PAR -n16 sha256sum | wc -l" ;;
 true)	W="echo 0" ;;
 *)	usage ;;
 esac
 [[ $HOGS =~ ^[0-9]+$ ]] || usage
+[[ $PAR =~ ^[1-9][0-9]*$ ]] || usage
+[[ -z $PIN || $PIN =~ ^[0-9]+$ ]] || usage
 [ -x "$SYD" ] || { echo "syd 없음: $SYD" >&2; exit 1; }
 [ -d "$KSRC/kernel" ] || { echo "커널 소스 없음: $KSRC" >&2; exit 1; }
 
@@ -71,9 +91,10 @@ cleanup()
 		kill "${PIDS[@]}" 2>/dev/null || true
 		wait "${PIDS[@]}" 2>/dev/null || true
 	fi
-	rm -f "$ERR"
+	rm -f "$ERR" "$OUT"
 }
 ERR=$(mktemp)
+OUT=$(mktemp)
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -97,9 +118,30 @@ fi
 # aarch64 static 빌드는 그 영역 안의 상수를 읽다가 SIGSEGV로 죽는다. 측정과는 무관한 보호 기능이다.
 # paludis 프로파일은 패키지 빌드용이라 홈 아래를 막으므로 커널 소스 읽기만 허용한다.
 start=$(date +%s%N)
-got=$("$SYD" -m trace/allow_unsafe_noxom:1 -p paludis \
-	-m "allow/lpath,rpath+$KSRC/***" -m "trace/sync_seccomp:$SYNC" \
-	-- sh -c "$W" 2>"$ERR")
+if [ -z "$PIN" ]; then
+	got=$("$SYD" -m trace/allow_unsafe_noxom:1 -p paludis \
+		-m "allow/lpath,rpath+$KSRC/***" -m "trace/sync_seccomp:$SYNC" \
+		-- sh -c "$W" 2>"$ERR")
+else
+	# 감독만 고정하려면 syd가 작업 프로세스를 띄운 뒤에 고정해야 한다.
+	# 먼저 고정하면 작업 프로세스도 CPU 고정을 물려받는다.
+	"$SYD" -m trace/allow_unsafe_noxom:1 -p paludis \
+		-m "allow/lpath,rpath+$KSRC/***" -m "trace/sync_seccomp:$SYNC" \
+		-- sh -c "$W" >"$OUT" 2>"$ERR" &
+	sp=$!
+	for _ in $(seq 400); do
+		pgrep -P "$sp" >/dev/null && break
+		sleep 0.005
+	done
+	taskset -a -p -c "$PIN" "$sp" >/dev/null
+	mask=$(taskset -p "$sp" | awk '{print $NF}')
+	if [ "$mask" != "$(printf '%x' $((1 << PIN)))" ]; then
+		echo "syd를 CPU $PIN에 고정하지 못함 (mask=$mask)" >&2
+		exit 1
+	fi
+	wait "$sp"
+	got=$(cat "$OUT")
+fi
 end=$(date +%s%N)
 
 if [ "$got" != "$want" ]; then
