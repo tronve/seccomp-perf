@@ -61,5 +61,3 @@ C는 커널이 스스로 고르는 자동 직통이고 syd는 알림 경로를 �
 ## 문서
 
 - 팀 작업 규칙(이슈, 브랜치, 커밋, 커널 패치, PR, 측정 결과, CI): [CONTRIBUTING.md](CONTRIBUTING.md). README에 있던 1~8장을 그대로 옮겼다.
-- 전체 계획: [최종 계획 문서](https://claude.ai/artifact/1qxXPwR6pVoBUkzonTiUef)
-- 개발 환경(새 VM, Ubuntu 20.04, Linux 6.18 빌드): [0단계 공통 세팅 가이드](https://claude.ai/artifact/1tvmeuWsga8mNGe5HGq4ad)
