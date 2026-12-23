@@ -43,7 +43,7 @@ C는 커널이 스스로 고르는 자동 직통이고 syd는 알림 경로를 �
 | A. 측정·검증 | 김승완 | `bench/`, `scripts/`, `results/`, 통합 빌드 |
 | B. 알림 경로 | 임대철 | `patches/auto-sync/` (방향 ②, 시각 측정) |
 | C. 정책 (메인) | 이준원 | `patches/auto-sync/` (공통 틀, 방향 ①) |
-| D. 캐시 + PM | 권민찬 | `patches/filter-cache/`, `docs/`, 저장소 관리 |
+| D. 캐시 + PM | 권민찬 | `patches/filter-cache/`, `docs/`, 저장소 관리, 정식 측정 ([측정 규칙](docs/measurement-rules.md) 1장) |
 
 ## 저장소 구조
 
